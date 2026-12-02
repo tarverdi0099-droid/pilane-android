@@ -87,10 +87,10 @@ class MainActivity : AppCompatActivity() {
 
         val settings = webView.settings
 
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
-
+settings.javaScriptEnabled = true
+settings.domStorageEnabled = true
+settings.mediaPlaybackRequiresUserGesture = false
+        
         settings.loadsImagesAutomatically = true
         settings.javaScriptCanOpenWindowsAutomatically = true
         settings.setSupportMultipleWindows(false)
