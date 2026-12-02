@@ -2,9 +2,15 @@ package ir.pilane.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -14,279 +20,480 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
-    private lateinit var progressBar: ProgressBar
-    private lateinit var rootLayout: FrameLayout
+private lateinit var webView: WebView
+private lateinit var progressBar: ProgressBar
+private lateinit var rootLayout: FrameLayout
 
-    private var fileUploadCallback:
-        android.webkit.ValueCallback<Array<Uri>>? = null
+private lateinit var offlineLayout: LinearLayout
+private lateinit var offlineMessage: TextView
+private lateinit var retryButton: Button
 
-    private val websiteUrl = "https://pilane.ir"
+private var fileUploadCallback:
+android.webkit.ValueCallback<Array<Uri>>? = null
 
-    private val filePickerRequest = 1001
+private val websiteUrl = "https://pilane.ir"
+private var currentUrl = websiteUrl
 
-    @SuppressLint("SetJavaScriptEnabled")
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+private val filePickerRequest = 1001
 
-        window.statusBarColor = android.graphics.Color.WHITE
-        window.navigationBarColor = android.graphics.Color.BLACK
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+@SuppressLint("SetJavaScriptEnabled")
+override fun onCreate(savedInstanceState: Bundle?) {
+super.onCreate(savedInstanceState)
 
-        rootLayout = FrameLayout(this)
+window.statusBarColor = Color.WHITE
+window.navigationBarColor = Color.BLACK
+window.decorView.systemUiVisibility =
+View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
-        webView = WebView(this)
+rootLayout = FrameLayout(this)
 
-        progressBar = ProgressBar(
-            this,
-            null,
-            android.R.attr.progressBarStyleHorizontal
-        )
+webView = WebView(this)
 
-        progressBar.max = 100
+progressBar = ProgressBar(
+this,
+null,
+android.R.attr.progressBarStyleHorizontal
+)
 
-        rootLayout.addView(
-            webView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
-        )
+progressBar.max = 100
 
-        val progressParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            8
-        )
+rootLayout.addView(
+webView,
+FrameLayout.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT,
+ViewGroup.LayoutParams.MATCH_PARENT
+)
+)
 
-        rootLayout.addView(progressBar, progressParams)
+val progressParams = FrameLayout.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT,
+dp(5)
+)
 
-        setContentView(rootLayout)
+rootLayout.addView(progressBar, progressParams)
 
-        configureWebView()
+createOfflinePage()
 
-        if (savedInstanceState == null) {
-            webView.loadUrl(websiteUrl)
-        } else {
-            webView.restoreState(savedInstanceState)
-        }
+setContentView(rootLayout)
 
-        setupBackButton()
-    }
+configureWebView()
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun configureWebView() {
+if (savedInstanceState == null) {
+webView.loadUrl(websiteUrl)
+} else {
+webView.restoreState(savedInstanceState)
+currentUrl = webView.url ?: websiteUrl
+}
 
-        val settings = webView.settings
+setupBackButton()
+}
+
+private fun dp(value: Int): Int {
+return (value * resources.displayMetrics.density).toInt()
+}
+
+private fun createOfflinePage() {
+
+offlineLayout = LinearLayout(this).apply {
+orientation = LinearLayout.VERTICAL
+gravity = Gravity.CENTER
+setPadding(dp(30), dp(30), dp(30), dp(30))
+
+background = GradientDrawable(
+GradientDrawable.Orientation.TL_BR,
+intArrayOf(
+Color.rgb(24, 17, 57),
+Color.rgb(48, 29, 91),
+Color.rgb(26, 20, 55)
+)
+)
+}
+
+val icon = TextView(this).apply {
+text = "📡"
+textSize = 48f
+gravity = Gravity.CENTER
+
+background = GradientDrawable().apply {
+shape = GradientDrawable.OVAL
+setColor(Color.argb(35, 255, 255, 255))
+setStroke(dp(1), Color.argb(70, 255, 255, 255))
+}
+
+layoutParams = LinearLayout.LayoutParams(
+dp(120),
+dp(120)
+).apply {
+bottomMargin = dp(30)
+}
+}
+
+val title = TextView(this).apply {
+text = "اتصال به اینترنت برقرار نیست"
+textSize = 21f
+setTextColor(Color.WHITE)
+gravity = Gravity.CENTER
+setTypeface(null, android.graphics.Typeface.BOLD)
+
+layoutParams = LinearLayout.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT,
+ViewGroup.LayoutParams.WRAP_CONTENT
+).apply {
+bottomMargin = dp(15)
+}
+}
+
+offlineMessage = TextView(this).apply {
+text = "برای استفاده از پیلانه، اتصال اینترنت خود را بررسی کنید و دوباره تلاش کنید."
+textSize = 14f
+setTextColor(Color.rgb(215, 209, 235))
+gravity = Gravity.CENTER
+setLineSpacing(dp(5).toFloat(), 1f)
+
+layoutParams = LinearLayout.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT,
+ViewGroup.LayoutParams.WRAP_CONTENT
+).apply {
+bottomMargin = dp(35)
+}
+}
+
+retryButton = Button(this).apply {
+text = "تلاش مجدد"
+textSize = 16f
+isAllCaps = false
+setTextColor(Color.WHITE)
+
+background = GradientDrawable().apply {
+setColor(Color.rgb(133, 83, 220))
+cornerRadius = dp(16).toFloat()
+}
+
+layoutParams = LinearLayout.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT,
+dp(55)
+)
+
+setOnClickListener {
+retryLoading()
+}
+}
+
+val footer = TextView(this).apply {
+text = "PILANE"
+textSize = 13f
+setTextColor(Color.argb(130, 255, 255, 255))
+gravity = Gravity.CENTER
+
+layoutParams = LinearLayout.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT,
+ViewGroup.LayoutParams.WRAP_CONTENT
+).apply {
+topMargin = dp(45)
+}
+}
+
+offlineLayout.addView(icon)
+offlineLayout.addView(title)
+offlineLayout.addView(offlineMessage)
+offlineLayout.addView(retryButton)
+offlineLayout.addView(footer)
+
+offlineLayout.visibility = View.GONE
+
+rootLayout.addView(
+offlineLayout,
+FrameLayout.LayoutParams(
+ViewGroup.LayoutParams.MATCH_PARENT,
+ViewGroup.LayoutParams.MATCH_PARENT
+)
+)
+}
+
+private fun isInternetAvailable(): Boolean {
+
+val connectivityManager =
+getSystemService(Context.CONNECTIVITY_SERVICE)
+as ConnectivityManager
+
+val network = connectivityManager.activeNetwork
+?: return false
+
+val capabilities =
+connectivityManager.getNetworkCapabilities(network)
+?: return false
+
+return capabilities.hasCapability(
+NetworkCapabilities.NET_CAPABILITY_INTERNET
+) && capabilities.hasCapability(
+NetworkCapabilities.NET_CAPABILITY_VALIDATED
+)
+}
+
+private fun showOfflinePage() {
+runOnUiThread {
+progressBar.visibility = View.GONE
+webView.visibility = View.VISIBLE
+offlineLayout.visibility = View.VISIBLE
+}
+}
+
+private fun retryLoading() {
+
+if (!isInternetAvailable()) {
+offlineMessage.text =
+"هنوز اتصال اینترنت برقرار نشده است. لطفاً اینترنت خود را بررسی کنید."
+
+Toast.makeText(
+this,
+"اتصال اینترنت برقرار نیست",
+Toast.LENGTH_SHORT
+).show()
+
+return
+}
+
+offlineMessage.text =
+"در حال اتصال به پیلانه..."
+
+offlineLayout.visibility = View.GONE
+webView.visibility = View.VISIBLE
+
+progressBar.visibility = View.VISIBLE
+progressBar.progress = 0
+
+webView.loadUrl(currentUrl.ifBlank { websiteUrl })
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+private fun configureWebView() {
+
+val settings = webView.settings
 
 settings.javaScriptEnabled = true
 settings.domStorageEnabled = true
+settings.databaseEnabled = true
+
+// پشتیبانی از پخش خودکار ویدئو با صدا
 settings.mediaPlaybackRequiresUserGesture = false
-        
-        settings.loadsImagesAutomatically = true
-        settings.javaScriptCanOpenWindowsAutomatically = true
-        settings.setSupportMultipleWindows(false)
 
-        settings.cacheMode = WebSettings.LOAD_DEFAULT
+settings.loadsImagesAutomatically = true
+settings.javaScriptCanOpenWindowsAutomatically = true
+settings.setSupportMultipleWindows(false)
 
-        settings.useWideViewPort = true
-        settings.loadWithOverviewMode = true
+settings.cacheMode = WebSettings.LOAD_DEFAULT
+settings.useWideViewPort = true
+settings.loadWithOverviewMode = true
 
-        settings.allowFileAccess = false
-        settings.allowContentAccess = true
+settings.allowFileAccess = false
+settings.allowContentAccess = true
 
-        settings.mixedContentMode =
-            WebSettings.MIXED_CONTENT_NEVER_ALLOW
+settings.mixedContentMode =
+WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
-        }
+CookieManager.getInstance().apply {
+setAcceptCookie(true)
+setAcceptThirdPartyCookies(webView, true)
+}
 
-        webView.webViewClient = object : WebViewClient() {
+webView.webViewClient = object : WebViewClient() {
 
-            override fun shouldOverrideUrlLoading(
-                view: WebView,
-                request: WebResourceRequest
-            ): Boolean {
+override fun shouldOverrideUrlLoading(
+view: WebView,
+request: WebResourceRequest
+): Boolean {
 
-                val uri = request.url
-                val host = uri.host?.lowercase() ?: ""
+val uri = request.url
+val host = uri.host?.lowercase() ?: ""
 
-                val isInternal =
-                    uri.scheme == "https" &&
-                    (host == "pilane.ir" ||
-                     host.endsWith(".pilane.ir"))
+val isInternal =
+uri.scheme == "https" &&
+(host == "pilane.ir" ||
+host.endsWith(".pilane.ir"))
 
-                if (isInternal) {
-                    return false
-                }
+if (isInternal) {
+return false
+}
 
-                try {
-                    val intent = Intent(Intent.ACTION_VIEW, uri)
-                    startActivity(intent)
-                } catch (e: Exception) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "امکان باز کردن این لینک وجود ندارد",
-                        Toast.LENGTH_SHORT).show()
-                }
+try {
+startActivity(
+Intent(Intent.ACTION_VIEW, uri)
+)
+} catch (e: Exception) {
+Toast.makeText(
+this@MainActivity,
+"امکان باز کردن این لینک وجود ندارد",
+Toast.LENGTH_SHORT
+).show()
+}
 
-                return true
-            }
+return true
+}
 
-            override fun onPageStarted(
-                view: WebView,
-                url: String?,
-                favicon: android.graphics.Bitmap?
-            ) {
-                progressBar.visibility = View.VISIBLE
-                progressBar.progress = 0
-            }
+override fun onPageStarted(
+view: WebView,
+url: String?,
+favicon: android.graphics.Bitmap?
+) {
+if (!url.isNullOrBlank()) {
+currentUrl = url
+}
 
-            override fun onPageFinished(
-                view: WebView,
-                url: String?
-            ) {
-                progressBar.visibility = View.GONE
-                CookieManager.getInstance().flush()
-            }
+offlineLayout.visibility = View.GONE
+webView.visibility = View.VISIBLE
 
-            override fun onReceivedError(
-                view: WebView,
-                request: WebResourceRequest,
-                error: WebResourceError
-            ) {
-                if (request.isForMainFrame) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "خطا در اتصال به سایت. اینترنت را بررسی کنید.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                }
-            }
-        }
+progressBar.visibility = View.VISIBLE
+progressBar.progress = 0
+}
 
-        webView.webChromeClient = object : WebChromeClient() {
+override fun onPageFinished(
+view: WebView,
+url: String?
+) {
+progressBar.visibility = View.GONE
+CookieManager.getInstance().flush()
+}
 
-            override fun onProgressChanged(
-                view: WebView,
-                newProgress: Int
-            ) {
-                progressBar.progress = newProgress
+override fun onReceivedError(
+view: WebView,
+request: WebResourceRequest,
+error: WebResourceError
+) {
+if (request.isForMainFrame) {
+showOfflinePage()
+}
+}
+}
 
-                if (newProgress >= 100) {
-                    progressBar.visibility = View.GONE
-                } else {
-                    progressBar.visibility = View.VISIBLE
-                }
-            }
+webView.webChromeClient = object : WebChromeClient() {
 
-            override fun onShowFileChooser(
-                webView: WebView,
-                callback: android.webkit.ValueCallback<Array<Uri>>,
-                params: FileChooserParams
-            ): Boolean {
+override fun onProgressChanged(
+view: WebView,
+newProgress: Int
+) {
+progressBar.progress = newProgress
 
-                fileUploadCallback?.onReceiveValue(null)
-                fileUploadCallback = callback
+progressBar.visibility =
+if (newProgress >= 100) {
+View.GONE
+} else {
+View.VISIBLE
+}
+}
 
-                val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
+override fun onShowFileChooser(
+webView: WebView,
+callback: android.webkit.ValueCallback<Array<Uri>>,
+params: FileChooserParams
+): Boolean {
 
-                    if (params.mode ==
-                        FileChooserParams.MODE_OPEN_MULTIPLE
-                    ) {
-                        putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                    }
-                }
+fileUploadCallback?.onReceiveValue(null)
+fileUploadCallback = callback
 
-                return try {
-                    startActivityForResult(
-                        Intent.createChooser(
-                            intent,
-                            "انتخاب فایل"
-                        ),
-                        filePickerRequest
-                    )
-                    true
-                } catch (e: Exception) {
-                    fileUploadCallback = null
-                    false
-                }
-            }
-        }
-    }
+val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+addCategory(Intent.CATEGORY_OPENABLE)
+type = "*/*"
 
-    @Deprecated("Deprecated in Android API")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
-        super.onActivityResult(requestCode, resultCode, data)
+if (
+params.mode ==
+FileChooserParams.MODE_OPEN_MULTIPLE
+) {
+putExtra(
+Intent.EXTRA_ALLOW_MULTIPLE,
+true
+)
+}
+}
 
-        if (requestCode == filePickerRequest) {
+return try {
+startActivityForResult(
+Intent.createChooser(intent, "انتخاب فایل"),
+filePickerRequest
+)
+true
+} catch (e: Exception) {
+fileUploadCallback = null
+false
+}
+}
+}
+}
 
-            val results =
-                if (resultCode == Activity.RESULT_OK && data != null) {
+@Deprecated("Deprecated in Android API")
+override fun onActivityResult(
+requestCode: Int,
+resultCode: Int,
+data: Intent?
+) {
+super.onActivityResult(requestCode, resultCode, data)
 
-                    val clipData = data.clipData
+if (requestCode == filePickerRequest) {
 
-                    if (clipData != null) {
-                        Array(clipData.itemCount) {
-                            clipData.getItemAt(it).uri
-                        }
-                    } else {
-                        data.data?.let { arrayOf(it) }
-                    }
+val results =
+if (resultCode == Activity.RESULT_OK && data != null) {
 
-                } else {
-                    null
-                }
+val clipData = data.clipData
 
-            fileUploadCallback?.onReceiveValue(results)
-            fileUploadCallback = null
-        }
-    }
+if (clipData != null) {
+Array(clipData.itemCount) {
+clipData.getItemAt(it).uri
+}
+} else {
+data.data?.let { arrayOf(it) }
+}
 
-    private fun setupBackButton() {
+} else {
+null
+}
 
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
+fileUploadCallback?.onReceiveValue(results)
+fileUploadCallback = null
+}
+}
 
-                override fun handleOnBackPressed() {
+private fun setupBackButton() {
 
-                    if (webView.canGoBack()) {
-                        webView.goBack()
-                    } else {
-                        finish()
-                    }
-                }
-            }
-        )
-    }
+onBackPressedDispatcher.addCallback(
+this,
+object : OnBackPressedCallback(true) {
 
-    override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState)
-        webView.saveState(outState)
-    }
+override fun handleOnBackPressed() {
 
-    override fun onDestroy() {
-        fileUploadCallback?.onReceiveValue(null)
-        fileUploadCallback = null
+if (offlineLayout.visibility == View.VISIBLE) {
+finish()
+} else if (webView.canGoBack()) {
+webView.goBack()
+} else {
+finish()
+}
+}
+}
+)
+}
 
-        webView.destroy()
+override fun onSaveInstanceState(outState: Bundle) {
+super.onSaveInstanceState(outState)
+webView.saveState(outState)
+}
 
-        super.onDestroy()
-    }
+override fun onDestroy() {
+
+fileUploadCallback?.onReceiveValue(null)
+fileUploadCallback = null
+
+webView.destroy()
+
+super.onDestroy()
+}
 }
