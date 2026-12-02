@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var offlineLayout: LinearLayout
     private lateinit var offlineMessage: TextView
-    private lateinit var retryButton: Button
+    private lateinit var exitButton: Button
 
     private var fileUploadCallback:
         android.webkit.ValueCallback<Array<Uri>>? = null
@@ -49,11 +49,8 @@ class MainActivity : AppCompatActivity() {
 
     private val filePickerRequest = 1001
 
-    // وضعیت خطای بارگذاری صفحه اصلی
+    // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
-
-    // جلوگیری از چند بار تلاش همزمان
-    private var isRetrying = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -178,7 +175,7 @@ class MainActivity : AppCompatActivity() {
 
         offlineMessage = TextView(this).apply {
             text =
-                "برای استفاده از پیلانه، اتصال اینترنت خود را بررسی کنید و دوباره تلاش کنید."
+                "برای استفاده از پیلانه، اتصال اینترنت خود را بررسی کنید و پس از اتصال دوباره وارد اپلیکیشن شوید."
 
             textSize = 14f
             setTextColor(Color.rgb(215, 209, 235))
@@ -193,14 +190,14 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        retryButton = Button(this).apply {
-            text = "تلاش مجدد"
+        exitButton = Button(this).apply {
+            text = "خروج از اپلیکیشن"
             textSize = 16f
             isAllCaps = false
             setTextColor(Color.WHITE)
 
             background = GradientDrawable().apply {
-                setColor(Color.rgb(133, 83, 220))
+                setColor(Color.rgb(190, 55, 75))
                 cornerRadius = dp(16).toFloat()
             }
 
@@ -210,14 +207,14 @@ class MainActivity : AppCompatActivity() {
             )
 
             setOnClickListener {
-                retryLoading()
+                finishAffinity()
             }
         }
 
         val footer = TextView(this).apply {
             text = "PILANE"
             textSize = 13f
-            setTextColor(Color.argb(130, 255, 255, 255))
+            setTextColor(Color.argb(150, 255, 255, 255))
             gravity = Gravity.CENTER
 
             layoutParams = LinearLayout.LayoutParams(
@@ -231,12 +228,12 @@ class MainActivity : AppCompatActivity() {
         offlineLayout.addView(icon)
         offlineLayout.addView(title)
         offlineLayout.addView(offlineMessage)
-        offlineLayout.addView(retryButton)
+        offlineLayout.addView(exitButton)
         offlineLayout.addView(footer)
 
         offlineLayout.visibility = View.GONE
 
-        // صفحه خطا بالاتر از WebView قرار می‌گیرد
+        // صفحه اختصاصی همیشه بالاتر از WebView قرار می‌گیرد
         rootLayout.addView(
             offlineLayout,
             FrameLayout.LayoutParams(
@@ -247,7 +244,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // بررسی اینترنت
+    // بررسی وضعیت اینترنت
     // ==========================================
 
     private fun isInternetAvailable(): Boolean {
@@ -271,74 +268,37 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // نمایش صفحه خطا
+    // نمایش صفحه خطای اختصاصی
     // ==========================================
 
     private fun showOfflinePage() {
 
         runOnUiThread {
 
-            pageLoadFailed = true
-            isRetrying = false
+            if (pageLoadFailed) return@runOnUiThread
 
+            // ابتدا وضعیت خطا ثبت می‌شود
+            pageLoadFailed = true
+
+            // بارگذاری WebView متوقف می‌شود
+            webView.stopLoading()
+
+            // WebView کاملاً از صفحه خارج می‌شود
+            webView.visibility = View.GONE
+
+            // نوار پیشرفت مخفی می‌شود
             progressBar.visibility = View.GONE
 
-            offlineLayout.visibility = View.VISIBLE
-
-            retryButton.isEnabled = true
-            retryButton.text = "تلاش مجدد"
-
             offlineMessage.text =
-                "اتصال به سایت برقرار نشد. اینترنت خود را بررسی کنید و دوباره تلاش کنید."
+                "اتصال اینترنت برقرار نیست. لطفاً اینترنت خود را بررسی کنید و پس از اتصال دوباره وارد اپلیکیشن شوید."
 
+            exitButton.text = "خروج از اپلیکیشن"
+            exitButton.isEnabled = true
+
+            // صفحه اختصاصی نمایش داده می‌شود
+            offlineLayout.visibility = View.VISIBLE
             offlineLayout.bringToFront()
         }
-    }
-
-    // ==========================================
-    // تلاش مجدد برای اتصال
-    // ==========================================
-
-    private fun retryLoading() {
-
-        if (isRetrying) return
-
-        if (!isInternetAvailable()) {
-
-            offlineMessage.text =
-                "هنوز اتصال اینترنت برقرار نشده است. لطفاً اینترنت خود را بررسی کنید."
-
-            Toast.makeText(
-                this,
-                "اتصال اینترنت برقرار نیست",
-                Toast.LENGTH_SHORT
-            ).show()
-
-            return
-        }
-
-        isRetrying = true
-        pageLoadFailed = false
-
-        // صفحه اختصاصی همچنان نمایش داده می‌شود
-        offlineLayout.visibility = View.VISIBLE
-        offlineLayout.bringToFront()
-
-        offlineMessage.text =
-            "در حال اتصال به پیلانه..."
-
-        retryButton.isEnabled = false
-        retryButton.text = "در حال اتصال..."
-
-        progressBar.visibility = View.VISIBLE
-        progressBar.progress = 0
-
-        webView.stopLoading()
-
-        // بارگذاری دوباره آدرس اصلی یا آخرین صفحه
-        webView.loadUrl(
-            currentUrl.ifBlank { websiteUrl }
-        )
     }
 
     // ==========================================
@@ -354,7 +314,7 @@ class MainActivity : AppCompatActivity() {
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
 
-        // اجازه پخش خودکار ویدئو با صدا
+        // پخش خودکار ویدئو با صدا
         settings.mediaPlaybackRequiresUserGesture = false
 
         settings.loadsImagesAutomatically = true
@@ -419,6 +379,8 @@ class MainActivity : AppCompatActivity() {
                 favicon: android.graphics.Bitmap?
             ) {
 
+                if (pageLoadFailed) return
+
                 if (!url.isNullOrBlank()) {
                     currentUrl = url
                 }
@@ -434,20 +396,13 @@ class MainActivity : AppCompatActivity() {
 
                 CookieManager.getInstance().flush()
 
+                // اگر خطا رخ داده باشد، هیچ تغییری در صفحه نده
+                if (pageLoadFailed) return
+
                 progressBar.visibility = View.GONE
 
-                // فقط اگر خطایی رخ نداده باشد،
-                // صفحه اختصاصی را مخفی می‌کنیم.
-
-                if (!pageLoadFailed) {
-
-                    offlineLayout.visibility = View.GONE
-
-                    isRetrying = false
-
-                    retryButton.isEnabled = true
-                    retryButton.text = "تلاش مجدد"
-                }
+                offlineLayout.visibility = View.GONE
+                webView.visibility = View.VISIBLE
             }
 
             override fun onReceivedError(
@@ -456,11 +411,23 @@ class MainActivity : AppCompatActivity() {
                 error: WebResourceError
             ) {
 
-                // فقط خطای صفحه اصلی مهم است.
-                // خطای تصاویر و فایل‌های جانبی نباید
-                // کل صفحه را به حالت آفلاین ببرد.
-
+                // فقط خطای صفحه اصلی بررسی می‌شود
                 if (request.isForMainFrame) {
+                    showOfflinePage()
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView,
+                request: WebResourceRequest,
+                errorResponse: android.webkit.WebResourceResponse
+            ) {
+
+                // خطاهای HTTP صفحه اصلی مانند 500 و 503
+                if (
+                    request.isForMainFrame &&
+                    errorResponse.statusCode >= 500
+                ) {
                     showOfflinePage()
                 }
             }
@@ -473,14 +440,16 @@ class MainActivity : AppCompatActivity() {
                 newProgress: Int
             ) {
 
+                if (pageLoadFailed) return
+
                 progressBar.progress = newProgress
 
-                if (
-                    newProgress >= 100 &&
-                    !pageLoadFailed
-                ) {
-                    progressBar.visibility = View.GONE
-                }
+                progressBar.visibility =
+                    if (newProgress >= 100) {
+                        View.GONE
+                    } else {
+                        View.VISIBLE
+                    }
             }
 
             override fun onShowFileChooser(
@@ -490,7 +459,6 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
 
                 fileUploadCallback?.onReceiveValue(null)
-
                 fileUploadCallback = callback
 
                 val intent = Intent(
@@ -593,23 +561,19 @@ class MainActivity : AppCompatActivity() {
 
                 override fun handleOnBackPressed() {
 
+                    // اگر صفحه خطا نمایش داده شده،
+                    // با برگشت از اپلیکیشن خارج شو
+
                     if (
                         offlineLayout.visibility == View.VISIBLE
                     ) {
+                        finishAffinity()
+                        return
+                    }
 
-                        if (webView.canGoBack()) {
-                            offlineLayout.visibility = View.GONE
-                            webView.goBack()
-                        } else {
-                            finish()
-                        }
-
-                    } else if (webView.canGoBack()) {
-
+                    if (webView.canGoBack()) {
                         webView.goBack()
-
                     } else {
-
                         finish()
                     }
                 }
