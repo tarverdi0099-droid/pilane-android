@@ -3,8 +3,10 @@ package ir.pilane.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -12,10 +14,14 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.DownloadListener
+import android.webkit.URLUtil
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -29,7 +35,9 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import java.net.URI
 
 class MainActivity : AppCompatActivity() {
 
@@ -44,25 +52,34 @@ class MainActivity : AppCompatActivity() {
     private var fileUploadCallback:
         android.webkit.ValueCallback<Array<Uri>>? = null
 
-    private val websiteUrl = "https://pilane.ir"
+    private val websiteUrl = BuildConfig.SITE_URL
+
     private var currentUrl = websiteUrl
 
     private val filePickerRequest = 1001
 
-    // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
 
-    @SuppressLint("SetJavaScriptEnabled")
+    private val primaryColor: Int
+        get() = parseColor(BuildConfig.PRIMARY_COLOR, Color.rgb(103, 80, 164))
+
+    private val statusBarColor: Int
+        get() = parseColor(BuildConfig.STATUS_BAR_COLOR, primaryColor)
+
+    private val navigationBarColor: Int
+        get() = parseColor(BuildConfig.NAVIGATION_BAR_COLOR, Color.BLACK)
+
+    private val loadingBackgroundColor: Int
+        get() = parseColor(BuildConfig.LOADING_BACKGROUND_COLOR, Color.WHITE)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        window.statusBarColor = Color.WHITE
-        window.navigationBarColor = Color.BLACK
+        applySystemSettings()
 
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-
-        rootLayout = FrameLayout(this)
+        rootLayout = FrameLayout(this).apply {
+            setBackgroundColor(loadingBackgroundColor)
+        }
 
         webView = WebView(this)
 
@@ -70,9 +87,12 @@ class MainActivity : AppCompatActivity() {
             this,
             null,
             android.R.attr.progressBarStyleHorizontal
-        )
-
-        progressBar.max = 100
+        ).apply {
+            max = 100
+            progress = 0
+            progressTintList =
+                android.content.res.ColorStateList.valueOf(primaryColor)
+        }
 
         rootLayout.addView(
             webView,
@@ -93,16 +113,85 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(rootLayout)
 
-        configureWebView()
-
-        if (savedInstanceState == null) {
-            webView.loadUrl(websiteUrl)
+        if (!BuildConfig.WEBVIEW_ENABLED) {
+            showOfflinePage(
+                "نمایش سایت در این اپلیکیشن غیرفعال شده است."
+            )
         } else {
-            webView.restoreState(savedInstanceState)
-            currentUrl = webView.url ?: websiteUrl
+            configureWebView()
+
+            if (savedInstanceState == null) {
+                webView.loadUrl(websiteUrl)
+            } else {
+                val restored = webView.restoreState(savedInstanceState)
+
+                if (restored == null) {
+                    webView.loadUrl(websiteUrl)
+                }
+
+                currentUrl = webView.url ?: websiteUrl
+            }
         }
 
         setupBackButton()
+    }
+
+    // ==========================================
+    // تنظیمات سیستم اندروید
+    // ==========================================
+
+    private fun applySystemSettings() {
+
+        window.statusBarColor = statusBarColor
+        window.navigationBarColor = navigationBarColor
+
+        window.decorView.systemUiVisibility =
+            if (isLightColor(statusBarColor)) {
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            } else {
+                0
+            }
+
+        if (BuildConfig.FULLSCREEN) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                WindowManager.LayoutParams.FLAG_FULLSCREEN
+            )
+        }
+
+        if (BuildConfig.KEEP_SCREEN_ON) {
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            )
+        }
+
+        requestedOrientation = when (
+            BuildConfig.APP_ORIENTATION.lowercase()
+        ) {
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
+
+    private fun isLightColor(color: Int): Boolean {
+
+        val red = Color.red(color)
+        val green = Color.green(color)
+        val blue = Color.blue(color)
+
+        val brightness =
+            (red * 299 + green * 587 + blue * 114) / 1000
+
+        return brightness >= 150
+    }
+
+    private fun parseColor(value: String, fallback: Int): Int {
+        return try {
+            Color.parseColor(value)
+        } catch (e: Exception) {
+            fallback
+        }
     }
 
     private fun dp(value: Int): Int {
@@ -174,9 +263,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         offlineMessage = TextView(this).apply {
-            text =
-                "برای استفاده از پیلانه، اتصال اینترنت خود را بررسی کنید و پس از اتصال دوباره وارد اپلیکیشن شوید."
-
+            text = BuildConfig.OFFLINE_MESSAGE
             textSize = 14f
             setTextColor(Color.rgb(215, 209, 235))
             gravity = Gravity.CENTER
@@ -212,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val footer = TextView(this).apply {
-            text = "PILANE"
+            text = "APP"
             textSize = 13f
             setTextColor(Color.argb(150, 255, 255, 255))
             gravity = Gravity.CENTER
@@ -233,7 +320,6 @@ class MainActivity : AppCompatActivity() {
 
         offlineLayout.visibility = View.GONE
 
-        // صفحه اختصاصی همیشه بالاتر از WebView قرار می‌گیرد
         rootLayout.addView(
             offlineLayout,
             FrameLayout.LayoutParams(
@@ -271,31 +357,25 @@ class MainActivity : AppCompatActivity() {
     // نمایش صفحه خطای اختصاصی
     // ==========================================
 
-    private fun showOfflinePage() {
+    private fun showOfflinePage(message: String? = null) {
 
         runOnUiThread {
 
             if (pageLoadFailed) return@runOnUiThread
 
-            // ابتدا وضعیت خطا ثبت می‌شود
             pageLoadFailed = true
 
-            // بارگذاری WebView متوقف می‌شود
             webView.stopLoading()
-
-            // WebView کاملاً از صفحه خارج می‌شود
             webView.visibility = View.GONE
 
-            // نوار پیشرفت مخفی می‌شود
             progressBar.visibility = View.GONE
 
             offlineMessage.text =
-                "اتصال اینترنت برقرار نیست. لطفاً اینترنت خود را بررسی کنید و پس از اتصال دوباره وارد اپلیکیشن شوید."
+                message ?: BuildConfig.OFFLINE_MESSAGE
 
             exitButton.text = "خروج از اپلیکیشن"
             exitButton.isEnabled = true
 
-            // صفحه اختصاصی نمایش داده می‌شود
             offlineLayout.visibility = View.VISIBLE
             offlineLayout.bringToFront()
         }
@@ -310,31 +390,84 @@ class MainActivity : AppCompatActivity() {
 
         val settings = webView.settings
 
-        settings.javaScriptEnabled = true
-        settings.domStorageEnabled = true
-        settings.databaseEnabled = true
+        settings.javaScriptEnabled =
+            BuildConfig.JAVASCRIPT_ENABLED
 
-        // پخش خودکار ویدئو با صدا
-        settings.mediaPlaybackRequiresUserGesture = false
+        settings.domStorageEnabled =
+            BuildConfig.DOM_STORAGE_ENABLED
+
+        settings.databaseEnabled =
+            BuildConfig.DATABASE_STORAGE_ENABLED
+
+        settings.mediaPlaybackRequiresUserGesture =
+            !BuildConfig.MEDIA_AUTOPLAY
 
         settings.loadsImagesAutomatically = true
+
         settings.javaScriptCanOpenWindowsAutomatically = true
+
         settings.setSupportMultipleWindows(false)
 
-        settings.cacheMode = WebSettings.LOAD_DEFAULT
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
 
         settings.allowFileAccess = false
-        settings.allowContentAccess = true
 
-        settings.mixedContentMode =
-            WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.allowContentAccess =
+            BuildConfig.FILE_UPLOAD_ENABLED
+
+        settings.builtInZoomControls =
+            BuildConfig.ZOOM_ENABLED
+
+        settings.displayZoomControls = false
+
+        settings.setSupportZoom =
+            BuildConfig.ZOOM_ENABLED
+
+        settings.textZoom = BuildConfig.TEXT_ZOOM.coerceIn(50, 200)
+
+        settings.cacheMode = when (
+            BuildConfig.CACHE_MODE.lowercase()
+        ) {
+            "no_cache" -> WebSettings.LOAD_NO_CACHE
+            "cache_only" -> WebSettings.LOAD_CACHE_ONLY
+            "cache_else_network" -> WebSettings.LOAD_CACHE_ELSE_NETWORK
+            else -> WebSettings.LOAD_DEFAULT
+        }
+
+        settings.mixedContentMode = when (
+            BuildConfig.MIXED_CONTENT_MODE.lowercase()
+        ) {
+            "always" ->
+                WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+
+            "compatibility" ->
+                WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+
+            else ->
+                WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        }
+
+        if (BuildConfig.CLEAR_CACHE) {
+            webView.clearCache(true)
+            webView.clearHistory()
+        }
+
+        if (BuildConfig.CUSTOM_USER_AGENT.isNotBlank()) {
+            settings.userAgentString =
+                BuildConfig.CUSTOM_USER_AGENT
+        }
 
         CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(webView, true)
+            setAcceptCookie(BuildConfig.COOKIE_ENABLED)
+
+            setAcceptThirdPartyCookies(
+                webView,
+                BuildConfig.THIRD_PARTY_COOKIES_ENABLED
+            )
         }
+
+        webView.setBackgroundColor(loadingBackgroundColor)
 
         webView.webViewClient = object : WebViewClient() {
 
@@ -343,34 +476,7 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest
             ): Boolean {
 
-                val uri = request.url
-                val host = uri.host?.lowercase() ?: ""
-
-                val isInternal =
-                    uri.scheme == "https" &&
-                    (
-                        host == "pilane.ir" ||
-                        host.endsWith(".pilane.ir")
-                    )
-
-                if (isInternal) {
-                    return false
-                }
-
-                try {
-                    startActivity(
-                        Intent(Intent.ACTION_VIEW, uri)
-                    )
-                } catch (e: Exception) {
-
-                    Toast.makeText(
-                        this@MainActivity,
-                        "امکان باز کردن این لینک وجود ندارد",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-
-                return true
+                return handleUrl(request.url)
             }
 
             override fun onPageStarted(
@@ -379,7 +485,7 @@ class MainActivity : AppCompatActivity() {
                 favicon: android.graphics.Bitmap?
             ) {
 
-                if (pageLoadFailed) return
+                pageLoadFailed = false
 
                 if (!url.isNullOrBlank()) {
                     currentUrl = url
@@ -387,6 +493,9 @@ class MainActivity : AppCompatActivity() {
 
                 progressBar.visibility = View.VISIBLE
                 progressBar.progress = 0
+
+                offlineLayout.visibility = View.GONE
+                webView.visibility = View.VISIBLE
             }
 
             override fun onPageFinished(
@@ -396,7 +505,6 @@ class MainActivity : AppCompatActivity() {
 
                 CookieManager.getInstance().flush()
 
-                // اگر خطا رخ داده باشد، هیچ تغییری در صفحه نده
                 if (pageLoadFailed) return
 
                 progressBar.visibility = View.GONE
@@ -411,8 +519,10 @@ class MainActivity : AppCompatActivity() {
                 error: WebResourceError
             ) {
 
-                // فقط خطای صفحه اصلی بررسی می‌شود
-                if (request.isForMainFrame) {
+                if (
+                    request.isForMainFrame &&
+                    BuildConfig.OFFLINE_ENABLED
+                ) {
                     showOfflinePage()
                 }
             }
@@ -423,10 +533,10 @@ class MainActivity : AppCompatActivity() {
                 errorResponse: android.webkit.WebResourceResponse
             ) {
 
-                // خطاهای HTTP صفحه اصلی مانند 500 و 503
                 if (
                     request.isForMainFrame &&
-                    errorResponse.statusCode >= 500
+                    errorResponse.statusCode >= 500 &&
+                    BuildConfig.OFFLINE_ENABLED
                 ) {
                     showOfflinePage()
                 }
@@ -457,6 +567,11 @@ class MainActivity : AppCompatActivity() {
                 callback: android.webkit.ValueCallback<Array<Uri>>,
                 params: FileChooserParams
             ): Boolean {
+
+                if (!BuildConfig.FILE_UPLOAD_ENABLED) {
+                    callback.onReceiveValue(null)
+                    return false
+                }
 
                 fileUploadCallback?.onReceiveValue(null)
                 fileUploadCallback = callback
@@ -493,11 +608,213 @@ class MainActivity : AppCompatActivity() {
 
                 } catch (e: Exception) {
 
+                    fileUploadCallback?.onReceiveValue(null)
                     fileUploadCallback = null
+
                     false
                 }
             }
         }
+
+        setupDownloadListener()
+    }
+
+    // ==========================================
+    // مدیریت لینک‌ها
+    // ==========================================
+
+    private fun handleUrl(uri: Uri): Boolean {
+
+        val scheme = uri.scheme?.lowercase() ?: ""
+
+        if (
+            scheme == "tel" ||
+            scheme == "sms" ||
+            scheme == "mailto"
+        ) {
+
+            if (!BuildConfig.TEL_SMS_MAILTO_ENABLED) {
+                return true
+            }
+
+            openExternalUrl(uri)
+            return true
+        }
+
+        if (scheme != "http" && scheme != "https") {
+            openExternalUrl(uri)
+            return true
+        }
+
+        val isInternal = isInternalUrl(uri)
+
+        if (isInternal) {
+            return false
+        }
+
+        return when (
+            BuildConfig.EXTERNAL_LINKS_MODE.lowercase()
+        ) {
+            "inside" -> false
+
+            "ask" -> {
+                showExternalLinkDialog(uri)
+                true
+            }
+
+            else -> {
+                openExternalUrl(uri)
+                true
+            }
+        }
+    }
+
+    private fun isInternalUrl(uri: Uri): Boolean {
+
+        val baseHost = try {
+            Uri.parse(websiteUrl).host?.lowercase() ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+
+        val host = uri.host?.lowercase() ?: ""
+
+        if (baseHost.isBlank() || host.isBlank()) {
+            return false
+        }
+
+        return host == baseHost ||
+            host.endsWith(".$baseHost")
+    }
+
+    private fun showExternalLinkDialog(uri: Uri) {
+
+        AlertDialog.Builder(this)
+            .setTitle("باز کردن لینک")
+            .setMessage("آیا می‌خواهید این لینک را در مرورگر باز کنید؟")
+            .setPositiveButton("باز کردن") { _, _ ->
+                openExternalUrl(uri)
+            }
+            .setNegativeButton("لغو", null)
+            .show()
+    }
+
+    private fun openExternalUrl(uri: Uri) {
+
+        try {
+
+            startActivity(
+                Intent(Intent.ACTION_VIEW, uri)
+            )
+
+        } catch (e: Exception) {
+
+            Toast.makeText(
+                this,
+                "امکان باز کردن این لینک وجود ندارد",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    // ==========================================
+    // مدیریت دانلود فایل‌ها
+    // ==========================================
+
+    private fun setupDownloadListener() {
+
+        webView.setDownloadListener(
+            object : DownloadListener {
+
+                override fun onDownloadStart(
+                    url: String,
+                    userAgent: String,
+                    contentDisposition: String,
+                    mimeType: String,
+                    contentLength: Long
+                ) {
+
+                    if (!BuildConfig.FILE_DOWNLOAD_ENABLED) {
+                        Toast.makeText(
+                            this@MainActivity,
+                            "دانلود فایل غیرفعال است",
+                            Toast.LENGTH_SHORT
+                        ).show()
+
+                        return
+                    }
+
+                    try {
+
+                        val request =
+                            DownloadManager.Request(Uri.parse(url))
+
+                        request.setMimeType(mimeType)
+
+                        val cookies =
+                            CookieManager.getInstance()
+                                .getCookie(url)
+
+                        if (!cookies.isNullOrBlank()) {
+                            request.addRequestHeader(
+                                "Cookie",
+                                cookies
+                            )
+                        }
+
+                        request.addRequestHeader(
+                            "User-Agent",
+                            userAgent
+                        )
+
+                        request.setTitle(
+                            URLUtil.guessFileName(
+                                url,
+                                contentDisposition,
+                                mimeType
+                            )
+                        )
+
+                        request.setDescription("در حال دانلود فایل")
+
+                        request.setNotificationVisibility(
+                            DownloadManager.Request
+                                .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                        )
+
+                        request.setDestinationInExternalPublicDir(
+                            Environment.DIRECTORY_DOWNLOADS,
+                            URLUtil.guessFileName(
+                                url,
+                                contentDisposition,
+                                mimeType
+                            )
+                        )
+
+                        val manager =
+                            getSystemService(
+                                Context.DOWNLOAD_SERVICE
+                            ) as DownloadManager
+
+                        manager.enqueue(request)
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            "دانلود شروع شد",
+                            Toast.LENGTH_SHORT
+                        ).show()
+
+                    } catch (e: Exception) {
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            "خطا در شروع دانلود",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        )
     }
 
     // ==========================================
@@ -561,9 +878,6 @@ class MainActivity : AppCompatActivity() {
 
                 override fun handleOnBackPressed() {
 
-                    // اگر صفحه خطا نمایش داده شده،
-                    // با برگشت از اپلیکیشن خارج شو
-
                     if (
                         offlineLayout.visibility == View.VISIBLE
                     ) {
@@ -589,7 +903,9 @@ class MainActivity : AppCompatActivity() {
 
         super.onSaveInstanceState(outState)
 
-        webView.saveState(outState)
+        if (::webView.isInitialized) {
+            webView.saveState(outState)
+        }
     }
 
     // ==========================================
@@ -598,11 +914,14 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
 
-        fileUploadCallback?.onReceiveValue(null)
-        fileUploadCallback = null
+        if (::webView.isInitialized) {
 
-        webView.stopLoading()
-        webView.destroy()
+            fileUploadCallback?.onReceiveValue(null)
+            fileUploadCallback = null
+
+            webView.stopLoading()
+            webView.destroy()
+        }
 
         super.onDestroy()
     }
