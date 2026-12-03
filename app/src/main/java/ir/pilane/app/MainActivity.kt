@@ -37,7 +37,6 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import java.net.URI
 
 class MainActivity : AppCompatActivity() {
 
@@ -421,8 +420,8 @@ class MainActivity : AppCompatActivity() {
 
         settings.displayZoomControls = false
 
-        settings.setSupportZoom =
-            BuildConfig.ZOOM_ENABLED
+        // اصلاح خطای کامپایل setSupportZoom
+        settings.setSupportZoom(BuildConfig.ZOOM_ENABLED)
 
         settings.textZoom = BuildConfig.TEXT_ZOOM.coerceIn(50, 200)
 
