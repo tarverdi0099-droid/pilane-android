@@ -4,17 +4,16 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
-import android.content.pm.PackageManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.os.Bundle
 import android.os.Build
-import android.util.Log
+import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -52,13 +51,13 @@ class MainActivity : AppCompatActivity() {
     private var currentUrl = websiteUrl
 
     private val filePickerRequest = 1001
+
     private val notificationPermissionRequest = 2001
 
-    companion object {
-        private const val TAG = "PilaneMainActivity"
-        private const val PREFS_NAME = "pilane_app_preferences"
-        private const val KEY_NOTIFICATION_PERMISSION_REQUESTED = "notification_permission_requested"
-    }
+    private val firebasePreferences =
+        "pilane_firebase_preferences"
+
+    private val firebaseTokenKey = "fcm_token"
 
     // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
@@ -106,115 +105,246 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
 
+        // دریافت توکن Firebase
+        getFirebaseToken()
+
+        // درخواست اجازه نمایش اعلان
+        requestNotificationPermission()
+
+        // بررسی لینک اعلان هنگام اجرای اولیه اپ
+        val notificationUrl = getNotificationTargetUrl(intent)
+
         if (savedInstanceState == null) {
-            val notificationUrl = getValidNotificationUrl(intent)
+
             val startUrl = notificationUrl ?: websiteUrl
+
             currentUrl = startUrl
             webView.loadUrl(startUrl)
+
         } else {
+
             webView.restoreState(savedInstanceState)
+
             currentUrl = webView.url ?: websiteUrl
-            handleNotificationIntent(intent)
+
+            if (notificationUrl != null) {
+                openNotificationUrl(notificationUrl)
+            }
         }
 
         setupBackButton()
-        requestNotificationPermissionIfNeeded()
-        retrieveFirebaseToken()
     }
 
+    // ==========================================
+    // دریافت توکن Firebase
+    // ==========================================
+
+    private fun getFirebaseToken() {
+
+        FirebaseMessaging.getInstance().token
+            .addOnCompleteListener { task ->
+
+                if (!task.isSuccessful) {
+                    android.util.Log.e(
+                        "PilaneFCM",
+                        "دریافت توکن Firebase ناموفق بود",
+                        task.exception
+                    )
+                    return@addOnCompleteListener
+                }
+
+                val token = task.result ?: return@addOnCompleteListener
+
+                // ذخیره توکن در حافظه داخلی اپ
+                getSharedPreferences(
+                    firebasePreferences,
+                    Context.MODE_PRIVATE
+                ).edit()
+                    .putString(firebaseTokenKey, token)
+                    .apply()
+
+                android.util.Log.d(
+                    "PilaneFCM",
+                    "FCM Token received successfully"
+                )
+
+                // در مرحله بعد توکن را به سرور PHP ارسال می‌کنیم.
+            }
+    }
 
     // ==========================================
-    // مدیریت اعلان‌های ورودی و لینک اختصاصی
+    // درخواست مجوز اعلان اندروید 13 به بالا
     // ==========================================
 
-    private fun getValidNotificationUrl(sourceIntent: Intent?): String? {
-        val targetUrl = sourceIntent?.getStringExtra("notification_url")
-            ?: sourceIntent?.getStringExtra("url")
-            ?: sourceIntent?.getStringExtra("link")
-            ?: return null
+    private fun requestNotificationPermission() {
 
-        sourceIntent.removeExtra("notification_url")
-        sourceIntent.removeExtra("url")
-        sourceIntent.removeExtra("link")
+        if (Build.VERSION.SDK_INT >= 33) {
+
+            if (
+                checkSelfPermission(
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+
+                requestPermissions(
+                    arrayOf(
+                        android.Manifest.permission.POST_NOTIFICATIONS
+                    ),
+                    notificationPermissionRequest
+                )
+            }
+        }
+    }
+
+    // ==========================================
+    // مدیریت پاسخ مجوز اعلان
+    // ==========================================
+
+    @Deprecated("Deprecated in Android API")
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+
+        super.onRequestPermissionsResult(
+            requestCode,
+            permissions,
+            grantResults
+        )
+
+        if (requestCode == notificationPermissionRequest) {
+
+            if (
+                grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            ) {
+
+                Toast.makeText(
+                    this,
+                    "اعلان‌های پیلانه فعال شدند",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+            } else {
+
+                android.util.Log.d(
+                    "PilaneFCM",
+                    "Notification permission denied"
+                )
+            }
+        }
+    }
+
+    // ==========================================
+    // دریافت لینک اختصاصی اعلان
+    // ==========================================
+
+    private fun getNotificationTargetUrl(
+        sourceIntent: Intent?
+    ): String? {
+
+        if (sourceIntent == null) return null
+
+        val possibleKeys = arrayOf(
+            "notification_url",
+            "url",
+            "link"
+        )
+
+        for (key in possibleKeys) {
+
+            val value = try {
+                sourceIntent.getStringExtra(key)
+            } catch (e: Exception) {
+                null
+            }
+
+            if (!value.isNullOrBlank()) {
+
+                val validatedUrl = validateNotificationUrl(value)
+
+                if (validatedUrl != null) {
+                    return validatedUrl
+                }
+            }
+        }
+
+        return null
+    }
+
+    // ==========================================
+    // اعتبارسنجی لینک اعلان
+    // ==========================================
+
+    private fun validateNotificationUrl(
+        value: String
+    ): String? {
 
         return try {
-            val uri = Uri.parse(targetUrl)
-            val host = uri.host?.lowercase() ?: return null
-            val isInternal = uri.scheme == "https" &&
-                (host == "pilane.ir" || host.endsWith(".pilane.ir"))
 
-            if (isInternal) targetUrl else null
+            val uri = Uri.parse(value.trim())
+
+            val host = uri.host?.lowercase() ?: return null
+
+            val isValidHost =
+                host == "pilane.ir" ||
+                host.endsWith(".pilane.ir")
+
+            if (
+                uri.scheme == "https" &&
+                isValidHost &&
+                uri.userInfo == null
+            ) {
+                uri.toString()
+            } else {
+                null
+            }
+
         } catch (e: Exception) {
-            Log.e(TAG, "Invalid notification URL", e)
             null
         }
     }
 
-    private fun handleNotificationIntent(sourceIntent: Intent?) {
-        val targetUrl = getValidNotificationUrl(sourceIntent) ?: return
+    // ==========================================
+    // باز کردن لینک اعلان در WebView
+    // ==========================================
 
-        pageLoadFailed = false
-        currentUrl = targetUrl
-        offlineLayout.visibility = View.GONE
-        webView.visibility = View.VISIBLE
-        progressBar.visibility = View.VISIBLE
-        webView.loadUrl(targetUrl)
+    private fun openNotificationUrl(url: String) {
+
+        val safeUrl = validateNotificationUrl(url) ?: return
+
+        runOnUiThread {
+
+            pageLoadFailed = false
+
+            offlineLayout.visibility = View.GONE
+            webView.visibility = View.VISIBLE
+
+            progressBar.visibility = View.VISIBLE
+            progressBar.progress = 0
+
+            currentUrl = safeUrl
+
+            webView.loadUrl(safeUrl)
+        }
     }
+
+    // ==========================================
+    // دریافت اعلان هنگام باز بودن اپ
+    // ==========================================
 
     override fun onNewIntent(intent: Intent) {
+
         super.onNewIntent(intent)
+
         setIntent(intent)
-        handleNotificationIntent(intent)
-    }
 
-    // ==========================================
-    // مجوز نمایش اعلان در اندروید ۱۳ به بالا
-    // ==========================================
+        val notificationUrl = getNotificationTargetUrl(intent)
 
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-
-        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
+        if (notificationUrl != null) {
+            openNotificationUrl(notificationUrl)
         }
-
-        val preferences = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val alreadyRequested = preferences.getBoolean(
-            KEY_NOTIFICATION_PERMISSION_REQUESTED,
-            false
-        )
-
-        if (!alreadyRequested) {
-            preferences.edit()
-                .putBoolean(KEY_NOTIFICATION_PERMISSION_REQUESTED, true)
-                .apply()
-
-            requestPermissions(
-                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                notificationPermissionRequest
-            )
-        }
-    }
-
-    // ==========================================
-    // دریافت توکن Firebase این دستگاه
-    // ==========================================
-
-    private fun retrieveFirebaseToken() {
-        FirebaseMessaging.getInstance().token
-            .addOnCompleteListener { task ->
-                if (!task.isSuccessful) {
-                    Log.w(TAG, "دریافت توکن Firebase ناموفق بود", task.exception)
-                    return@addOnCompleteListener
-                }
-
-                val token = task.result
-                Log.d(TAG, "FCM Token: $token")
-
-                // در مرحله اتصال به پنل PHP، این توکن به سرور ارسال خواهد شد.
-            }
     }
 
     private fun dp(value: Int): Int {
@@ -345,7 +475,6 @@ class MainActivity : AppCompatActivity() {
 
         offlineLayout.visibility = View.GONE
 
-        // صفحه اختصاصی همیشه بالاتر از WebView قرار می‌گیرد
         rootLayout.addView(
             offlineLayout,
             FrameLayout.LayoutParams(
@@ -389,16 +518,11 @@ class MainActivity : AppCompatActivity() {
 
             if (pageLoadFailed) return@runOnUiThread
 
-            // ابتدا وضعیت خطا ثبت می‌شود
             pageLoadFailed = true
 
-            // بارگذاری WebView متوقف می‌شود
             webView.stopLoading()
-
-            // WebView کاملاً از صفحه خارج می‌شود
             webView.visibility = View.GONE
 
-            // نوار پیشرفت مخفی می‌شود
             progressBar.visibility = View.GONE
 
             offlineMessage.text =
@@ -407,7 +531,6 @@ class MainActivity : AppCompatActivity() {
             exitButton.text = "خروج از اپلیکیشن"
             exitButton.isEnabled = true
 
-            // صفحه اختصاصی نمایش داده می‌شود
             offlineLayout.visibility = View.VISIBLE
             offlineLayout.bringToFront()
         }
@@ -426,7 +549,6 @@ class MainActivity : AppCompatActivity() {
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
 
-        // پخش خودکار ویدئو با صدا
         settings.mediaPlaybackRequiresUserGesture = false
 
         settings.loadsImagesAutomatically = true
@@ -508,7 +630,6 @@ class MainActivity : AppCompatActivity() {
 
                 CookieManager.getInstance().flush()
 
-                // اگر خطا رخ داده باشد، هیچ تغییری در صفحه نده
                 if (pageLoadFailed) return
 
                 progressBar.visibility = View.GONE
@@ -523,7 +644,6 @@ class MainActivity : AppCompatActivity() {
                 error: WebResourceError
             ) {
 
-                // فقط خطای صفحه اصلی بررسی می‌شود
                 if (request.isForMainFrame) {
                     showOfflinePage()
                 }
@@ -535,7 +655,6 @@ class MainActivity : AppCompatActivity() {
                 errorResponse: android.webkit.WebResourceResponse
             ) {
 
-                // خطاهای HTTP صفحه اصلی مانند 500 و 503
                 if (
                     request.isForMainFrame &&
                     errorResponse.statusCode >= 500
@@ -820,8 +939,6 @@ class MainActivity : AppCompatActivity() {
             object : OnBackPressedCallback(true) {
 
                 override fun handleOnBackPressed() {
-
-                    // در صفحه خطا نیز خروج باید تأیید شود
 
                     if (
                         offlineLayout.visibility == View.VISIBLE
