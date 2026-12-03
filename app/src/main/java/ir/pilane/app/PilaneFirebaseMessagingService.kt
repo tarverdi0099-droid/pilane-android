@@ -1,3 +1,4 @@
+
 package ir.pilane.app
 
 import android.app.Notification
@@ -25,7 +26,7 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
         // توکن اختصاصی این دستگاه
         Log.d(TAG, "FCM Token: $token")
 
-        // در مراحل بعد توکن را به سرور PHP ارسال می‌کنیم.
+        // ثبت و ارسال توکن طبق ساختار فعلی اپلیکیشن
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
@@ -43,7 +44,17 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
             ?: message.data["link"]
             ?: "https://pilane.ir"
 
-        showNotification(title, body, targetUrl)
+        // دریافت شناسه یکتای اعلان
+        val notificationId = message.data["notification_id"]
+            ?.toLongOrNull()
+            ?.takeIf { it > 0L }
+
+        showNotification(
+            title = title,
+            body = body,
+            targetUrl = targetUrl,
+            notificationId = notificationId
+        )
     }
 
     private fun createNotificationChannel() {
@@ -68,21 +79,36 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
     private fun showNotification(
         title: String,
         body: String,
-        targetUrl: String
+        targetUrl: String,
+        notificationId: Long?
     ) {
 
         createNotificationChannel()
 
+        // شناسه درخواست یکتا برای هر اعلان
+        val requestCode = if (notificationId != null) {
+            (notificationId % Int.MAX_VALUE).toInt()
+        } else {
+            System.currentTimeMillis().toInt()
+        }
+
         val intent = Intent(this, MainActivity::class.java).apply {
+
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_SINGLE_TOP
 
+            // لینک مقصد اعلان
             putExtra("notification_url", targetUrl)
+
+            // شناسه اعلان برای ثبت کلیک
+            if (notificationId != null) {
+                putExtra("notification_id", notificationId)
+            }
         }
 
         val pendingIntent = PendingIntent.getActivity(
             this,
-            System.currentTimeMillis().toInt(),
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or
                     PendingIntent.FLAG_IMMUTABLE
@@ -110,7 +136,7 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         manager.notify(
-            System.currentTimeMillis().toInt(),
+            requestCode,
             notification
         )
     }
