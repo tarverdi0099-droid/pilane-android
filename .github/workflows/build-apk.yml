@@ -1,37 +1,18 @@
-
-name: Build Android APK
+name: Build Pilane Android APK
 
 on:
   workflow_dispatch:
-    inputs:
-      build_config:
-        description: 'Application build configuration (JSON)'
-        required: false
-        type: string
-        default: '{}'
-
   push:
     branches:
       - main
-
-permissions:
-  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      # ========================================
-      # دریافت سورس پروژه
-      # ========================================
-
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      # ========================================
-      # نصب Java
-      # ========================================
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -39,203 +20,17 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # ========================================
-      # نصب Gradle
-      # ========================================
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # ========================================
-      # آماده سازی تنظیمات اپلیکیشن
-      # ========================================
-
-      - name: Prepare application configuration
-        env:
-          BUILD_CONFIG: ${{ github.event.inputs.build_config || '{}' }}
-        run: |
-          python3 - <<'PY'
-          import json
-          import os
-          import re
-
-          raw = os.environ.get("BUILD_CONFIG", "{}")
-
-          try:
-              config = json.loads(raw)
-          except Exception:
-              raise SystemExit("Invalid build_config JSON")
-
-          if not isinstance(config, dict):
-              raise SystemExit("Build configuration must be a JSON object")
-
-          defaults = {
-              "APP_ID": "ir.pilane.app",
-              "APP_LABEL": "پیلانه",
-              "APP_VERSION_NAME": "1.0.0",
-              "APP_VERSION_CODE": "1",
-              "APP_URL": "https://pilane.ir",
-
-              "APP_ORIENTATION": "portrait",
-
-              "PRIMARY_COLOR": "#6750A4",
-              "STATUS_BAR_COLOR": "#6750A4",
-              "NAVIGATION_BAR_COLOR": "#000000",
-
-              "EXTERNAL_LINKS_MODE": "browser",
-              "CACHE_MODE": "default",
-              "MIXED_CONTENT_MODE": "never",
-
-              "OFFLINE_MESSAGE": "اتصال اینترنت برقرار نیست.",
-              "LOADING_BACKGROUND_COLOR": "#FFFFFF",
-              "CUSTOM_USER_AGENT": "",
-
-              "FULLSCREEN": "false",
-              "WEBVIEW_ENABLED": "true",
-              "JAVASCRIPT_ENABLED": "true",
-              "COOKIE_ENABLED": "true",
-              "THIRD_PARTY_COOKIES_ENABLED": "true",
-              "DOM_STORAGE_ENABLED": "true",
-              "DATABASE_STORAGE_ENABLED": "true",
-              "FILE_UPLOAD_ENABLED": "true",
-              "FILE_DOWNLOAD_ENABLED": "true",
-              "MEDIA_AUTOPLAY": "true",
-              "ZOOM_ENABLED": "true",
-              "KEEP_SCREEN_ON": "false",
-              "PULL_TO_REFRESH": "false",
-              "OFFLINE_ENABLED": "true",
-              "CLEAR_CACHE": "false",
-              "TEL_SMS_MAILTO_ENABLED": "true",
-
-              "TEXT_ZOOM": "100"
-          }
-
-          allowed = set(defaults)
-
-          for key in config:
-              if key not in allowed:
-                  raise SystemExit("Unknown configuration key: " + key)
-
-          for key, default in defaults.items():
-              value = config.get(key, default)
-
-              if isinstance(value, bool):
-                  value = str(value).lower()
-              elif value is None:
-                  value = default
-              else:
-                  value = str(value)
-
-              if "\n" in value or "\r" in value:
-                  raise SystemExit("Invalid newline in " + key)
-
-              defaults[key] = value
-
-          if not re.fullmatch(
-              r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+",
-              defaults["APP_ID"]
-          ):
-              raise SystemExit("Invalid Android application ID")
-
-          if not re.fullmatch(
-              r"\d+\.\d+\.\d+",
-              defaults["APP_VERSION_NAME"]
-          ):
-              raise SystemExit("Invalid application version")
-
-          try:
-              version_code = int(defaults["APP_VERSION_CODE"])
-              if version_code < 1:
-                  raise ValueError()
-          except Exception:
-              raise SystemExit("Invalid APP_VERSION_CODE")
-
-          try:
-              text_zoom = int(defaults["TEXT_ZOOM"])
-              if not 50 <= text_zoom <= 200:
-                  raise ValueError()
-          except Exception:
-              raise SystemExit("TEXT_ZOOM must be between 50 and 200")
-
-          if defaults["APP_ORIENTATION"] not in (
-              "portrait", "landscape", "auto"
-          ):
-              raise SystemExit("Invalid APP_ORIENTATION")
-
-          if defaults["EXTERNAL_LINKS_MODE"] not in (
-              "browser", "inside", "ask"
-          ):
-              raise SystemExit("Invalid EXTERNAL_LINKS_MODE")
-
-          if defaults["CACHE_MODE"] not in (
-              "default", "no_cache", "cache_only", "cache_else_network"
-          ):
-              raise SystemExit("Invalid CACHE_MODE")
-
-          if defaults["MIXED_CONTENT_MODE"] not in (
-              "never", "always", "compatibility"
-          ):
-              raise SystemExit("Invalid MIXED_CONTENT_MODE")
-
-          for key in (
-              "PRIMARY_COLOR",
-              "STATUS_BAR_COLOR",
-              "NAVIGATION_BAR_COLOR",
-              "LOADING_BACKGROUND_COLOR"
-          ):
-              if not re.fullmatch(r"#[0-9A-Fa-f]{6}", defaults[key]):
-                  raise SystemExit("Invalid color: " + key)
-
-          with open("gradle.properties", "a", encoding="utf-8") as f:
-              f.write("\n# Generated application configuration\n")
-
-              for key, value in defaults.items():
-                  escaped = (
-                      value
-                      .replace("\\", "\\\\")
-                      .replace(":", "\\:")
-                      .replace("=", "\\=")
-                      .replace("#", "\\#")
-                      .replace("!", "\\!")
-                      .replace(" ", "\\ ")
-                  )
-
-                  f.write(key + "=" + escaped + "\n")
-
-          print("Application configuration prepared successfully.")
-          print("Application ID:", defaults["APP_ID"])
-          print("Application version:", defaults["APP_VERSION_NAME"])
-          PY
-
-      # ========================================
-      # ساخت APK
-      # ========================================
-
       - name: Build Debug APK
-        run: |
-          gradle --no-daemon assembleDebug
+        run: gradle --no-daemon assembleDebug
 
-      # ========================================
-      # تغییر نام APK خروجی
-      # ========================================
-
-      - name: Prepare APK
-        run: |
-          mkdir -p output
-
-          cp app/build/outputs/apk/debug/app-debug.apk \
-             output/application.apk
-
-      # ========================================
-      # ذخیره APK در GitHub
-      # ========================================
-
-      - name: Upload APK Artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Android-Application-APK
-          path: output/application.apk
+          name: Pilane-Android-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
