@@ -2,6 +2,7 @@ package ir.pilane.app
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -206,7 +207,7 @@ class MainActivity : AppCompatActivity() {
             )
 
             setOnClickListener {
-                finishAffinity()
+                showExitConfirmation()
             }
         }
 
@@ -549,6 +550,154 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
+    // پنجره گرافیکی تأیید خروج از اپلیکیشن
+    // ==========================================
+
+    private fun showExitConfirmation() {
+
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        dialog.setCancelable(true)
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(26), dp(24), dp(22))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(
+                    Color.rgb(39, 27, 78),
+                    Color.rgb(54, 35, 105),
+                    Color.rgb(34, 27, 68)
+                )
+            ).apply {
+                cornerRadius = dp(26).toFloat()
+                setStroke(dp(1), Color.argb(45, 255, 255, 255))
+            }
+        }
+
+        val icon = TextView(this).apply {
+            text = "🚪"
+            textSize = 37f
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(35, 255, 255, 255))
+                setStroke(dp(1), Color.argb(75, 255, 255, 255))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(82), dp(82)).apply {
+                bottomMargin = dp(18)
+            }
+        }
+
+        val title = TextView(this).apply {
+            text = "قصد خروج داری؟"
+            textSize = 21f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setTypeface(null, Typeface.BOLD)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(10) }
+        }
+
+        val message = TextView(this).apply {
+            text = "می‌خواهی از اپلیکیشن پیلانه خارج شوی؟\nهر زمان بخواهی می‌توانی دوباره برگردی."
+            textSize = 14f
+            setTextColor(Color.rgb(222, 216, 241))
+            gravity = Gravity.CENTER
+            setLineSpacing(dp(5).toFloat(), 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(25) }
+        }
+
+        val buttons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(52)
+            )
+        }
+
+        val stayButton = Button(this).apply {
+            text = "ادامه استفاده"
+            textSize = 13f
+            isAllCaps = false
+            setTextColor(Color.rgb(48, 35, 83))
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+                marginEnd = dp(7)
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+
+        val exitConfirmButton = Button(this).apply {
+            text = "بله، خارج شو"
+            textSize = 13f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(218, 67, 91))
+                cornerRadius = dp(14).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+                marginStart = dp(7)
+            }
+            setOnClickListener {
+                dialog.dismiss()
+                finishAffinity()
+            }
+        }
+
+        buttons.addView(stayButton)
+        buttons.addView(exitConfirmButton)
+
+        val footer = TextView(this).apply {
+            text = "P I L A N E"
+            textSize = 10f
+            setTextColor(Color.argb(125, 255, 255, 255))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(19) }
+        }
+
+        container.addView(icon)
+        container.addView(title)
+        container.addView(message)
+        container.addView(buttons)
+        container.addView(footer)
+
+        dialog.setContentView(container)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(
+                (resources.displayMetrics.widthPixels * 0.88f).toInt(),
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            attributes = attributes.apply { dimAmount = 0.65f }
+        }
+
+        dialog.show()
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.window?.setLayout(
+            (resources.displayMetrics.widthPixels * 0.88f).toInt(),
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+    }
+
+    // ==========================================
     // دکمه برگشت
     // ==========================================
 
@@ -560,20 +709,19 @@ class MainActivity : AppCompatActivity() {
 
                 override fun handleOnBackPressed() {
 
-                    // اگر صفحه خطا نمایش داده شده،
-                    // با برگشت از اپلیکیشن خارج شو
+                    // در صفحه خطا نیز خروج باید تأیید شود
 
                     if (
                         offlineLayout.visibility == View.VISIBLE
                     ) {
-                        finishAffinity()
+                        showExitConfirmation()
                         return
                     }
 
                     if (webView.canGoBack()) {
                         webView.goBack()
                     } else {
-                        finish()
+                        showExitConfirmation()
                     }
                 }
             }
