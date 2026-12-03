@@ -2,22 +2,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Internet permissions -->
+    <!-- دسترسی اینترنت -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- بررسی وضعیت اتصال اینترنت -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:allowBackup="false"
-        android:label="${appLabel}"
-        android:usesCleartextTraffic="false"
-        android:supportsRtl="true"
         android:hardwareAccelerated="true"
-        android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+        android:label="${appLabel}"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.AppCompat.Light.NoActionBar"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
-            android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="true"
             android:windowSoftInputMode="adjustResize">
 
             <intent-filter>
