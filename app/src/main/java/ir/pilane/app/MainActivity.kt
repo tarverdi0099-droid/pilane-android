@@ -59,6 +59,8 @@ class MainActivity : AppCompatActivity() {
 
     private val firebaseTokenKey = "fcm_token"
 
+    private val firebaseTokenCopiedKey = "fcm_token_copied"
+
     // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
 
@@ -145,11 +147,19 @@ class MainActivity : AppCompatActivity() {
             .addOnCompleteListener { task ->
 
                 if (!task.isSuccessful) {
+
                     android.util.Log.e(
                         "PilaneFCM",
                         "دریافت توکن Firebase ناموفق بود",
                         task.exception
                     )
+
+                    Toast.makeText(
+                        this,
+                        "دریافت توکن Firebase ناموفق بود",
+                        Toast.LENGTH_LONG
+                    ).show()
+
                     return@addOnCompleteListener
                 }
 
@@ -168,8 +178,137 @@ class MainActivity : AppCompatActivity() {
                     "FCM Token received successfully"
                 )
 
-                // در مرحله بعد توکن را به سرور PHP ارسال می‌کنیم.
+                // نمایش پنجره توکن در صورت کپی نشدن
+                showFirebaseTokenDialog(token)
             }
+    }
+
+    // ==========================================
+    // نمایش پنجره توکن Firebase
+    // ==========================================
+
+    private fun showFirebaseTokenDialog(token: String) {
+
+        val preferences = getSharedPreferences(
+            firebasePreferences,
+            Context.MODE_PRIVATE
+        )
+
+        // اگر قبلاً کپی شده، پنجره نمایش داده نشود
+        if (
+            preferences.getBoolean(
+                firebaseTokenCopiedKey,
+                false
+            )
+        ) {
+            return
+        }
+
+        val tokenText = TextView(this).apply {
+
+            text = token
+            textSize = 12f
+            setTextColor(Color.rgb(35, 35, 35))
+
+            setTextIsSelectable(true)
+
+            setPadding(
+                dp(16),
+                dp(14),
+                dp(16),
+                dp(14)
+            )
+
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.CENTER_VERTICAL
+
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(245, 245, 250))
+                cornerRadius = dp(12).toFloat()
+                setStroke(
+                    dp(1),
+                    Color.rgb(220, 220, 230)
+                )
+            }
+        }
+
+        val container = LinearLayout(this).apply {
+
+            orientation = LinearLayout.VERTICAL
+
+            setPadding(
+                dp(20),
+                dp(10),
+                dp(20),
+                dp(5)
+            )
+
+            addView(
+                tokenText,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("توکن Firebase گوشی")
+            .setMessage(
+                "این کد شناسه اختصاصی دستگاه شماست. برای اتصال به سرور پیلانه آن را کپی کنید."
+            )
+            .setView(container)
+            .setPositiveButton("کپی توکن", null)
+            .setNegativeButton("بعداً", null)
+            .setCancelable(true)
+            .create()
+
+        dialog.setOnShowListener {
+
+            dialog.getButton(
+                android.app.AlertDialog.BUTTON_POSITIVE
+            ).setOnClickListener {
+
+                try {
+
+                    val clipboard =
+                        getSystemService(Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+
+                    clipboard.setPrimaryClip(
+                        android.content.ClipData.newPlainText(
+                            "Pilane FCM Token",
+                            token
+                        )
+                    )
+
+                    preferences.edit()
+                        .putBoolean(
+                            firebaseTokenCopiedKey,
+                            true
+                        )
+                        .apply()
+
+                    Toast.makeText(
+                        this,
+                        "توکن با موفقیت کپی شد",
+                        Toast.LENGTH_LONG
+                    ).show()
+
+                    dialog.dismiss()
+
+                } catch (e: Exception) {
+
+                    Toast.makeText(
+                        this,
+                        "کپی توکن انجام نشد",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+
+        dialog.show()
     }
 
     // ==========================================
