@@ -33,8 +33,12 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : AppCompatActivity() {
 
@@ -61,6 +65,13 @@ class MainActivity : AppCompatActivity() {
     private val firebaseTokenKey = "fcm_token"
     private val firebaseTokenCopiedKey = "fcm_token_copied"
     private val firebaseDeviceIdKey = "fcm_device_id"
+
+    // صف پایدار کلیک اعلان‌ها؛ کلیک‌های تکراری نیز جداگانه ذخیره می‌شوند.
+    private val notificationClickQueueKey = "pending_notification_clicks"
+    private val clickQueueLock = Any()
+    private val clickUploadInProgress = AtomicBoolean(false)
+    private val clickTrackingUrl =
+        "https://pilane.ir/track_fcm_notification_click.php"
 
     // آخرین توکن دریافت‌شده از Firebase
     private var latestFirebaseToken: String? = null
@@ -117,8 +128,11 @@ class MainActivity : AppCompatActivity() {
         // درخواست اجازه نمایش اعلان
         requestNotificationPermission()
 
-        // بررسی لینک اعلان هنگام اجرای اولیه اپ
+        // بررسی لینک و شناسه اعلان هنگام اجرای اولیه اپ
         val notificationUrl = getNotificationTargetUrl(intent)
+        val notificationId = getNotificationId(intent)
+        queueNotificationClick(notificationId)
+        intent?.removeExtra("notification_id")
 
         if (savedInstanceState == null) {
 
@@ -554,6 +568,291 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
+    // دریافت شناسه اعلان از Intent
+    // ==========================================
+
+    private fun getNotificationId(sourceIntent: Intent?): Long? {
+
+        if (sourceIntent == null) return null
+
+        val stringValue = try {
+            sourceIntent.getStringExtra("notification_id")
+        } catch (e: Exception) {
+            null
+        }
+
+        val fromString = stringValue
+            ?.trim()
+            ?.toLongOrNull()
+            ?.takeIf { it > 0L }
+
+        if (fromString != null) return fromString
+
+        val fromLong = try {
+            sourceIntent.getLongExtra("notification_id", -1L)
+        } catch (e: Exception) {
+            -1L
+        }
+
+        return fromLong.takeIf { it > 0L }
+    }
+
+    // ==========================================
+    // افزودن کلیک به صف پایدار
+    // ==========================================
+
+    private fun queueNotificationClick(notificationId: Long?) {
+
+        if (notificationId == null || notificationId <= 0L) return
+
+        synchronized(clickQueueLock) {
+
+            val preferences = getSharedPreferences(
+                firebasePreferences,
+                Context.MODE_PRIVATE
+            )
+
+            val savedQueue = preferences.getString(
+                notificationClickQueueKey,
+                "[]"
+            )
+
+            val queue = try {
+                JSONArray(savedQueue ?: "[]")
+            } catch (e: Exception) {
+                JSONArray()
+            }
+
+            // هر بار لمس اعلان یک رویداد مستقل است؛ موارد تکراری حذف نمی‌شوند.
+            queue.put(notificationId)
+
+            preferences.edit()
+                .putString(notificationClickQueueKey, queue.toString())
+                .apply()
+        }
+
+        android.util.Log.d(
+            "PilaneFCM",
+            "Notification click queued: $notificationId"
+        )
+
+        processPendingNotificationClicks()
+    }
+
+    // ==========================================
+    // خواندن اولین کلیک منتظر ارسال
+    // ==========================================
+
+    private fun getFirstPendingNotificationClick(): Long? {
+
+        synchronized(clickQueueLock) {
+
+            val preferences = getSharedPreferences(
+                firebasePreferences,
+                Context.MODE_PRIVATE
+            )
+
+            val savedQueue = preferences.getString(
+                notificationClickQueueKey,
+                "[]"
+            )
+
+            val queue = try {
+                JSONArray(savedQueue ?: "[]")
+            } catch (e: Exception) {
+                JSONArray()
+            }
+
+            if (queue.length() == 0) return null
+
+            val notificationId = queue.optLong(0, -1L)
+
+            return notificationId.takeIf { it > 0L }
+        }
+    }
+
+    // ==========================================
+    // حذف فقط اولین رویداد ارسال‌شده
+    // ==========================================
+
+    private fun removeFirstPendingNotificationClick(notificationId: Long) {
+
+        synchronized(clickQueueLock) {
+
+            val preferences = getSharedPreferences(
+                firebasePreferences,
+                Context.MODE_PRIVATE
+            )
+
+            val savedQueue = preferences.getString(
+                notificationClickQueueKey,
+                "[]"
+            )
+
+            val oldQueue = try {
+                JSONArray(savedQueue ?: "[]")
+            } catch (e: Exception) {
+                JSONArray()
+            }
+
+            val newQueue = JSONArray()
+            var removed = false
+
+            for (index in 0 until oldQueue.length()) {
+
+                val currentId = oldQueue.optLong(index, -1L)
+
+                if (!removed && currentId == notificationId) {
+                    removed = true
+                    continue
+                }
+
+                if (currentId > 0L) {
+                    newQueue.put(currentId)
+                }
+            }
+
+            preferences.edit()
+                .putString(notificationClickQueueKey, newQueue.toString())
+                .apply()
+        }
+    }
+
+    // ==========================================
+    // ارسال یک کلیک به سرور
+    // ==========================================
+
+    private fun sendNotificationClickToServer(
+        notificationId: Long
+    ): Boolean {
+
+        var connection: HttpURLConnection? = null
+
+        return try {
+
+            val payload = JSONObject().apply {
+                put("notification_id", notificationId)
+                put("device_id", getOrCreateDeviceId())
+            }
+
+            connection = (URL(clickTrackingUrl).openConnection()
+                as HttpURLConnection).apply {
+
+                requestMethod = "POST"
+                connectTimeout = 15000
+                readTimeout = 15000
+                doOutput = true
+                useCaches = false
+                setRequestProperty(
+                    "Content-Type",
+                    "application/json; charset=utf-8"
+                )
+                setRequestProperty("Accept", "application/json")
+            }
+
+            connection.outputStream.use { output ->
+                output.write(payload.toString().toByteArray(Charsets.UTF_8))
+                output.flush()
+            }
+
+            val statusCode = connection.responseCode
+
+            val responseText = (
+                if (statusCode in 200..299) {
+                    connection.inputStream
+                } else {
+                    connection.errorStream
+                }
+            )?.bufferedReader(Charsets.UTF_8)?.use {
+                it.readText()
+            }.orEmpty()
+
+            val responseOk = try {
+                JSONObject(responseText).optBoolean("ok", false)
+            } catch (e: Exception) {
+                false
+            }
+
+            val success = statusCode in 200..299 && responseOk
+
+            if (success) {
+                android.util.Log.d(
+                    "PilaneFCM",
+                    "Notification click sent: $notificationId"
+                )
+            } else {
+                android.util.Log.w(
+                    "PilaneFCM",
+                    "Notification click upload failed. HTTP $statusCode; response=$responseText"
+                )
+            }
+
+            success
+
+        } catch (e: Exception) {
+
+            android.util.Log.e(
+                "PilaneFCM",
+                "Error sending notification click: $notificationId",
+                e
+            )
+
+            false
+
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    // ==========================================
+    // پردازش صف کلیک‌ها در پس‌زمینه
+    // ==========================================
+
+    private fun processPendingNotificationClicks() {
+
+        if (!clickUploadInProgress.compareAndSet(false, true)) {
+            return
+        }
+
+        Thread {
+
+            var uploadFailed = false
+
+            try {
+
+                while (true) {
+
+                    val notificationId =
+                        getFirstPendingNotificationClick() ?: break
+
+                    val sent = sendNotificationClickToServer(notificationId)
+
+                    // در صورت خطا، رویداد در صف باقی می‌ماند تا بعداً دوباره ارسال شود.
+                    if (!sent) {
+                        uploadFailed = true
+                        break
+                    }
+
+                    // فقط یک مورد از شناسه حذف می‌شود تا کلیک‌های تکراری حفظ شوند.
+                    removeFirstPendingNotificationClick(notificationId)
+                }
+
+            } finally {
+
+                clickUploadInProgress.set(false)
+
+                // اگر هنگام پایان Thread کلیک جدیدی اضافه شده باشد، صف دوباره اجرا شود.
+                if (!uploadFailed &&
+                    getFirstPendingNotificationClick() != null
+                ) {
+                    processPendingNotificationClicks()
+                }
+            }
+
+        }.start()
+    }
+
+    // ==========================================
     // دریافت لینک اختصاصی اعلان
     // ==========================================
 
@@ -657,11 +956,20 @@ class MainActivity : AppCompatActivity() {
 
         setIntent(intent)
 
+        val notificationId = getNotificationId(intent)
+        queueNotificationClick(notificationId)
+        intent.removeExtra("notification_id")
+
         val notificationUrl = getNotificationTargetUrl(intent)
 
         if (notificationUrl != null) {
             openNotificationUrl(notificationUrl)
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        processPendingNotificationClicks()
     }
 
     private fun dp(value: Int): Int {
