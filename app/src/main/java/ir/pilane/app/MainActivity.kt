@@ -33,6 +33,8 @@ import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import com.google.firebase.messaging.FirebaseMessaging
+import org.json.JSONObject
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
@@ -51,15 +53,17 @@ class MainActivity : AppCompatActivity() {
     private var currentUrl = websiteUrl
 
     private val filePickerRequest = 1001
-
     private val notificationPermissionRequest = 2001
 
     private val firebasePreferences =
         "pilane_firebase_preferences"
 
     private val firebaseTokenKey = "fcm_token"
-
     private val firebaseTokenCopiedKey = "fcm_token_copied"
+    private val firebaseDeviceIdKey = "fcm_device_id"
+
+    // آخرین توکن دریافت‌شده از Firebase
+    private var latestFirebaseToken: String? = null
 
     // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
@@ -165,6 +169,8 @@ class MainActivity : AppCompatActivity() {
 
                 val token = task.result ?: return@addOnCompleteListener
 
+                latestFirebaseToken = token
+
                 // ذخیره توکن در حافظه داخلی اپ
                 getSharedPreferences(
                     firebasePreferences,
@@ -178,9 +184,181 @@ class MainActivity : AppCompatActivity() {
                     "FCM Token received successfully"
                 )
 
+                // ثبت خودکار توکن در سرور
+                registerFirebaseTokenWithServer()
+
                 // نمایش پنجره توکن در صورت کپی نشدن
                 showFirebaseTokenDialog(token)
             }
+    }
+
+    // ==========================================
+    // ساخت یا دریافت شناسه ثابت دستگاه
+    // ==========================================
+
+    private fun getOrCreateDeviceId(): String {
+
+        val preferences = getSharedPreferences(
+            firebasePreferences,
+            Context.MODE_PRIVATE
+        )
+
+        val savedDeviceId =
+            preferences.getString(firebaseDeviceIdKey, null)
+
+        if (!savedDeviceId.isNullOrBlank()) {
+            return savedDeviceId
+        }
+
+        val newDeviceId =
+            UUID.randomUUID().toString().replace("-", "")
+
+        preferences.edit()
+            .putString(firebaseDeviceIdKey, newDeviceId)
+            .apply()
+
+        return newDeviceId
+    }
+
+    // ==========================================
+    // نام دستگاه
+    // ==========================================
+
+    private fun getDeviceName(): String {
+
+        val manufacturer = Build.MANUFACTURER
+            ?.trim()
+            .orEmpty()
+
+        val model = Build.MODEL
+            ?.trim()
+            .orEmpty()
+
+        return "$manufacturer $model"
+            .trim()
+            .take(150)
+    }
+
+    // ==========================================
+    // ارسال خودکار توکن به سرور PHP
+    // ==========================================
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun registerFirebaseTokenWithServer() {
+
+        val token = latestFirebaseToken ?: return
+
+        if (!::webView.isInitialized) return
+
+        if (webView.url.isNullOrBlank()) return
+
+        // فقط از صفحات امن دامنه پیلانه درخواست ارسال شود
+        val currentUri = try {
+            Uri.parse(webView.url)
+        } catch (e: Exception) {
+            return
+        }
+
+        val host = currentUri.host?.lowercase() ?: return
+
+        val isTrustedDomain =
+            currentUri.scheme == "https" &&
+            (
+                host == "pilane.ir" ||
+                host.endsWith(".pilane.ir")
+            )
+
+        if (!isTrustedDomain) {
+            return
+        }
+
+        val deviceId = getOrCreateDeviceId()
+        val deviceName = getDeviceName()
+
+        try {
+
+            val payload = JSONObject().apply {
+                put("fcm_token", token)
+                put("device_id", deviceId)
+                put("device_name", deviceName)
+            }
+
+            // تبدیل JSON به رشته امن برای استفاده در JavaScript
+            val safePayload = JSONObject.quote(payload.toString())
+
+            val javascript = """
+                (function() {
+
+                    fetch('/register_fcm_token.php', {
+                        method: 'POST',
+                        credentials: 'include',
+                        headers: {
+                            'Content-Type': 'application/json'
+                        },
+                        body: $safePayload
+                    })
+
+                    .then(function(response) {
+                        return response.json().then(function(data) {
+                            return {
+                                status: response.status,
+                                data: data
+                            };
+                        });
+                    })
+
+                    .then(function(result) {
+
+                        if (
+                            result.status >= 200 &&
+                            result.status < 300 &&
+                            result.data &&
+                            result.data.ok === true
+                        ) {
+
+                            console.log(
+                                'Pilane FCM device registered successfully',
+                                result.data
+                            );
+
+                        } else {
+
+                            console.error(
+                                'Pilane FCM registration failed',
+                                result
+                            );
+                        }
+                    })
+
+                    .catch(function(error) {
+
+                        console.error(
+                            'Pilane FCM registration request error',
+                            error
+                        );
+                    });
+
+                })();
+            """.trimIndent()
+
+            webView.evaluateJavascript(
+                javascript,
+                null
+            )
+
+            android.util.Log.d(
+                "PilaneFCM",
+                "FCM registration request sent to website"
+            )
+
+        } catch (e: Exception) {
+
+            android.util.Log.e(
+                "PilaneFCM",
+                "Error preparing FCM registration request",
+                e
+            )
+        }
     }
 
     // ==========================================
@@ -775,6 +953,10 @@ class MainActivity : AppCompatActivity() {
 
                 offlineLayout.visibility = View.GONE
                 webView.visibility = View.VISIBLE
+
+                // ثبت یا به‌روزرسانی دستگاه پس از بارگذاری صفحه
+                // کوکی نشست WebView نیز همراه درخواست ارسال می‌شود
+                registerFirebaseTokenWithServer()
             }
 
             override fun onReceivedError(
