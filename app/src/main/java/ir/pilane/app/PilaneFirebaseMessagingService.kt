@@ -42,12 +42,13 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        Log.d(TAG, "========== FCM MESSAGE RECEIVED ==========")
-Log.d(TAG, "Message ID: ${message.messageId}")
-Log.d(TAG, "Data: ${message.data}")
-Log.d(TAG, "Notification Title: ${message.notification?.title}")
-Log.d(TAG, "Notification Body: ${message.notification?.body}")
-Log.d(TAG, "App Foreground Message Received")
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+    android.widget.Toast.makeText(
+        applicationContext,
+        "پیام Firebase دریافت شد",
+        android.widget.Toast.LENGTH_LONG
+    ).show()
+}
 
         try {
             val data = message.data
