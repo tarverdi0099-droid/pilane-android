@@ -433,6 +433,13 @@ if (imageUrl != null) {
                 notificationCode,
                 notification
             )
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+    android.widget.Toast.makeText(
+        applicationContext,
+        "اعلان با موفقیت به سیستم ارسال شد",
+        android.widget.Toast.LENGTH_LONG
+    ).show()
+}
 
             Log.d(
                 TAG,
@@ -440,6 +447,13 @@ if (imageUrl != null) {
             )
 
         } catch (e: Exception) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+    android.widget.Toast.makeText(
+        applicationContext,
+        "خطا در ساخت اعلان: ${e.message}",
+        android.widget.Toast.LENGTH_LONG
+    ).show()
+}
 
             Log.e(TAG, "Could not display notification", e)
         }
