@@ -276,28 +276,27 @@ if (imageUrl != null) {
 
     private fun resolveNotificationIcon(): Int {
 
-        // ابتدا آیکون مخصوص اعلان بررسی می‌شود.
-        val notificationIcon = resources.getIdentifier(
-            "ic_stat_notification",
-            "drawable",
-            packageName
-        )
+    // بررسی آیکون اختصاصی اعلان
+    val notificationIcon = resources.getIdentifier(
+        "ic_stat_notification",
+        "drawable",
+        packageName
+    )
 
-        if (notificationIcon != 0) {
-            return notificationIcon
-        }
-
-        // در صورت نبود آن، آیکون برنامه استفاده می‌شود.
-        val appIcon = applicationInfo.icon
-
-        if (appIcon != 0) {
-            return appIcon
-        }
-
-        throw IllegalStateException(
-            "Notification icon not found"
-        )
+    if (notificationIcon != 0) {
+        return notificationIcon
     }
+
+    // استفاده از آیکون برنامه
+    val appIcon = applicationInfo.icon
+
+    if (appIcon != 0) {
+        return appIcon
+    }
+
+    // آیکون پیش‌فرض اندروید
+    return android.R.drawable.ic_dialog_info
+}
 
     private fun createNotificationCode(
         notificationId: Long?,
