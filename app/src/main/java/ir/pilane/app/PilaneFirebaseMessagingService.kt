@@ -96,41 +96,39 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
                 button2Url = button2Url
             )
 
-            // دریافت تصویر در پس‌زمینه
-            if (imageUrl != null) {
+            
+// دریافت تصویر در پس‌زمینه
+if (imageUrl != null) {
 
-                val pendingResult = goAsync()
+    Thread {
+        try {
+            val bitmap = downloadNotificationImage(imageUrl)
 
-                Thread {
-                    try {
-                        val bitmap = downloadNotificationImage(imageUrl)
-
-                        if (bitmap != null) {
-                            showNotification(
-                                title = title,
-                                body = body,
-                                targetUrl = targetUrl,
-                                notificationId = notificationId,
-                                notificationCode = notificationCode,
-                                imageBitmap = bitmap,
-                                button1Text = button1Text,
-                                button1Url = button1Url,
-                                button2Text = button2Text,
-                                button2Url = button2Url
-                            )
-                        }
-
-                    } catch (e: Exception) {
-                        Log.e(
-                            TAG,
-                            "Could not update notification image",
-                            e
-                        )
-                    } finally {
-                        pendingResult.finish()
-                    }
-                }.start()
+            if (bitmap != null) {
+                showNotification(
+                    title = title,
+                    body = body,
+                    targetUrl = targetUrl,
+                    notificationId = notificationId,
+                    notificationCode = notificationCode,
+                    imageBitmap = bitmap,
+                    button1Text = button1Text,
+                    button1Url = button1Url,
+                    button2Text = button2Text,
+                    button2Url = button2Url
+                )
             }
+
+        } catch (e: Exception) {
+            Log.e(
+                TAG,
+                "Could not update notification image",
+                e
+            )
+        }
+    }.start()
+}
+
 
         } catch (e: Exception) {
             Log.e(TAG, "Error processing FCM message", e)
