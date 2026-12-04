@@ -1403,16 +1403,39 @@ class MainActivity : AppCompatActivity() {
                     return@setDownloadListener
                 }
 
-                // دریافت نام فایل
-                var fileName = URLUtil.guessFileName(
-                    url,
-                    contentDisposition,
-                    mimeType
-                )
+// دریافت نام فایل
+// دریافت نام اصلی آهنگ از پارامتر ارسالی سایت
 
-                if (fileName.isNullOrBlank()) {
-                    fileName = "pilane_download"
-                }
+val requestedFileName =
+    downloadUri.getQueryParameter("download_name")
+
+// اگر نام از سایت ارسال نشده بود، از هدر یا URL استفاده کن
+var fileName = if (!requestedFileName.isNullOrBlank()) {
+    requestedFileName
+} else {
+    URLUtil.guessFileName(
+        url,
+        contentDisposition,
+        mimeType
+    )
+}
+
+// پاک‌سازی کاراکترهای غیرمجاز
+fileName = fileName
+    .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "-")
+    .replace(Regex("""\s+"""), " ")
+    .trim()
+    .trim('.', ' ')
+
+// اگر نام خالی بود
+if (fileName.isBlank()) {
+    fileName = "pilane_download"
+}
+
+// تعیین پسوند MP3
+fileName = fileName
+    .removeSuffix(".mp3")
+    .removeSuffix(".MP3") + ".mp3"
 
                 // دریافت کوکی نشست کاربر
                 val cookies = CookieManager
