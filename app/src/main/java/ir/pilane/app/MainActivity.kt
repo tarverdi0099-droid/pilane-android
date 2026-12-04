@@ -39,6 +39,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import android.app.DownloadManager
+import android.os.Environment
+import android.webkit.URLUtil
 
 class MainActivity : AppCompatActivity() {
 
@@ -1293,6 +1296,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        
         webView.webChromeClient = object : WebChromeClient() {
 
             override fun onProgressChanged(
@@ -1358,56 +1362,147 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-    }
 
-    // ==========================================
-    // انتخاب و آپلود فایل
-    // ==========================================
+        // ==========================================
+        // مدیریت دانلود فایل‌ها در WebView
+        // ==========================================
 
-    @Deprecated("Deprecated in Android API")
-    override fun onActivityResult(
-        requestCode: Int,
-        resultCode: Int,
-        data: Intent?
-    ) {
+        webView.setDownloadListener {
+            url,
+            userAgent,
+            contentDisposition,
+            mimeType,
+            contentLength ->
 
-        super.onActivityResult(
-            requestCode,
-            resultCode,
-            data
-        )
+            try {
 
-        if (requestCode == filePickerRequest) {
+                if (url.isNullOrBlank()) {
 
-            val results =
-                if (
-                    resultCode == Activity.RESULT_OK &&
-                    data != null
-                ) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "لینک دانلود معتبر نیست",
+                        Toast.LENGTH_SHORT
+                    ).show()
 
-                    val clipData = data.clipData
-
-                    if (clipData != null) {
-
-                        Array(clipData.itemCount) {
-                            clipData.getItemAt(it).uri
-                        }
-
-                    } else {
-
-                        data.data?.let {
-                            arrayOf(it)
-                        }
-                    }
-
-                } else {
-                    null
+                    return@setDownloadListener
                 }
 
-            fileUploadCallback?.onReceiveValue(results)
-            fileUploadCallback = null
+                val downloadUri = Uri.parse(url)
+
+                if (
+                    downloadUri.scheme != "https" &&
+                    downloadUri.scheme != "http"
+                ) {
+
+                    Toast.makeText(
+                        this@MainActivity,
+                        "آدرس دانلود معتبر نیست",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
+                    return@setDownloadListener
+                }
+
+                // دریافت نام فایل
+                var fileName = URLUtil.guessFileName(
+                    url,
+                    contentDisposition,
+                    mimeType
+                )
+
+                if (fileName.isNullOrBlank()) {
+                    fileName = "pilane_download"
+                }
+
+                // دریافت کوکی نشست کاربر
+                val cookies = CookieManager
+                    .getInstance()
+                    .getCookie(url)
+
+                // ساخت درخواست دانلود
+                val request =
+                    DownloadManager.Request(downloadUri)
+
+                request.setTitle(fileName)
+                request.setDescription(
+                    "در حال دانلود از پیلانه"
+                )
+
+                request.setNotificationVisibility(
+                    DownloadManager.Request
+                        .VISIBILITY_VISIBLE_NOTIFY_COMPLETED
+                )
+
+                request.setAllowedOverMetered(true)
+                request.setAllowedOverRoaming(false)
+
+                // ارسال User-Agent مرورگر
+                if (!userAgent.isNullOrBlank()) {
+
+                    request.addRequestHeader(
+                        "User-Agent",
+                        userAgent
+                    )
+                }
+
+                // ارسال کوکی برای حفظ نشست کاربر
+                if (!cookies.isNullOrBlank()) {
+
+                    request.addRequestHeader(
+                        "Cookie",
+                        cookies
+                    )
+                }
+
+                // تعیین نوع فایل
+                if (!mimeType.isNullOrBlank()) {
+
+                    request.setMimeType(mimeType)
+                }
+
+                // ذخیره در پوشه Downloads گوشی
+                request.setDestinationInExternalPublicDir(
+                    Environment.DIRECTORY_DOWNLOADS,
+                    fileName
+                )
+
+                // شروع دانلود توسط اندروید
+                val downloadManager =
+                    getSystemService(
+                        Context.DOWNLOAD_SERVICE
+                    ) as DownloadManager
+
+                downloadManager.enqueue(request)
+
+                Toast.makeText(
+                    this@MainActivity,
+                    "دانلود شروع شد",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                android.util.Log.d(
+                    "PilaneDownload",
+                    "Download started: $url"
+                )
+
+            } catch (e: Exception) {
+
+                android.util.Log.e(
+                    "PilaneDownload",
+                    "Download error",
+                    e
+                )
+
+                Toast.makeText(
+                    this@MainActivity,
+                    "خطا در شروع دانلود: ${e.message}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
         }
+
     }
+
 
     // ==========================================
     // پنجره گرافیکی تأیید خروج از اپلیکیشن
