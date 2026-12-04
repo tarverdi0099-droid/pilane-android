@@ -42,6 +42,12 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
+        Log.d(TAG, "========== FCM MESSAGE RECEIVED ==========")
+Log.d(TAG, "Message ID: ${message.messageId}")
+Log.d(TAG, "Data: ${message.data}")
+Log.d(TAG, "Notification Title: ${message.notification?.title}")
+Log.d(TAG, "Notification Body: ${message.notification?.body}")
+Log.d(TAG, "App Foreground Message Received")
 
         try {
             val data = message.data
@@ -322,6 +328,7 @@ if (imageUrl != null) {
     ) {
 
         try {
+            Log.d(TAG, "========== SHOW NOTIFICATION CALLED ==========")
 
             createNotificationChannel()
 
