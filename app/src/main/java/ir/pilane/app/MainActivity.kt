@@ -32,6 +32,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import com.google.firebase.messaging.FirebaseMessaging
 import org.json.JSONArray
 import org.json.JSONObject
@@ -42,6 +44,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import android.app.DownloadManager
 import android.os.Environment
 import android.webkit.URLUtil
+import android.content.ComponentName
 
 class MainActivity : AppCompatActivity() {
 
@@ -81,6 +84,10 @@ class MainActivity : AppCompatActivity() {
 
     // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
+
+    private var mediaController: MediaController? = null
+private var mediaControllerFuture:
+    com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -124,6 +131,9 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootLayout)
 
         configureWebView()
+
+        // اتصال به سرویس پخش موسیقی
+connectToMusicService()
 
         // دریافت توکن Firebase
         getFirebaseToken()
@@ -974,6 +984,51 @@ class MainActivity : AppCompatActivity() {
         super.onResume()
         processPendingNotificationClicks()
     }
+
+    // ==========================================
+// اتصال به سرویس پخش موسیقی
+// ==========================================
+
+private fun connectToMusicService() {
+
+    val sessionToken = SessionToken(
+        this,
+        ComponentName(
+            this,
+            MusicPlaybackService::class.java
+        )
+    )
+
+    val controllerFuture =
+        MediaController.Builder(this, sessionToken)
+            .buildAsync()
+
+    mediaControllerFuture = controllerFuture
+
+    controllerFuture.addListener({
+
+        try {
+
+            mediaController = controllerFuture.get()
+
+            android.util.Log.d(
+                "PilaneMusic",
+                "Music service connected successfully"
+            )
+
+        } catch (e: Exception) {
+
+            android.util.Log.e(
+                "PilaneMusic",
+                "Music service connection failed",
+                e
+            )
+        }
+
+    }, { command ->
+        runOnUiThread(command)
+    })
+}
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
