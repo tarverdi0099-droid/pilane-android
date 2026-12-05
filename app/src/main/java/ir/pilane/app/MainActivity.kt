@@ -1,3 +1,4 @@
+
 package ir.pilane.app
 
 import android.annotation.SuppressLint
@@ -18,6 +19,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -32,6 +34,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.firebase.messaging.FirebaseMessaging
@@ -72,7 +76,7 @@ class MainActivity : AppCompatActivity() {
     private val firebaseTokenCopiedKey = "fcm_token_copied"
     private val firebaseDeviceIdKey = "fcm_device_id"
 
-    // صف پایدار کلیک اعلان‌ها؛ کلیک‌های تکراری نیز جداگانه ذخیره می‌شوند.
+    // صف پایدار کلیک اعلان‌ها
     private val notificationClickQueueKey = "pending_notification_clicks"
     private val clickQueueLock = Any()
     private val clickUploadInProgress = AtomicBoolean(false)
@@ -85,9 +89,15 @@ class MainActivity : AppCompatActivity() {
     // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
 
+    // کنترلر پخش موسیقی
     private var mediaController: MediaController? = null
-private var mediaControllerFuture:
-    com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+
+    private var mediaControllerFuture:
+        com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+
+    // ==========================================
+    // شروع Activity
+    // ==========================================
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,7 +143,7 @@ private var mediaControllerFuture:
         configureWebView()
 
         // اتصال به سرویس پخش موسیقی
-connectToMusicService()
+        connectToMusicService()
 
         // دریافت توکن Firebase
         getFirebaseToken()
@@ -144,6 +154,7 @@ connectToMusicService()
         // بررسی لینک و شناسه اعلان هنگام اجرای اولیه اپ
         val notificationUrl = getNotificationTargetUrl(intent)
         val notificationId = getNotificationId(intent)
+
         queueNotificationClick(notificationId)
         intent?.removeExtra("notification_id")
 
@@ -198,7 +209,6 @@ connectToMusicService()
 
                 latestFirebaseToken = token
 
-                // ذخیره توکن در حافظه داخلی اپ
                 getSharedPreferences(
                     firebasePreferences,
                     Context.MODE_PRIVATE
@@ -211,10 +221,8 @@ connectToMusicService()
                     "FCM Token received successfully"
                 )
 
-                // ثبت خودکار توکن در سرور
                 registerFirebaseTokenWithServer()
 
-                // نمایش پنجره توکن در صورت کپی نشدن
                 showFirebaseTokenDialog(token)
             }
     }
@@ -276,10 +284,8 @@ connectToMusicService()
         val token = latestFirebaseToken ?: return
 
         if (!::webView.isInitialized) return
-
         if (webView.url.isNullOrBlank()) return
 
-        // فقط از صفحات امن دامنه پیلانه درخواست ارسال شود
         val currentUri = try {
             Uri.parse(webView.url)
         } catch (e: Exception) {
@@ -290,14 +296,12 @@ connectToMusicService()
 
         val isTrustedDomain =
             currentUri.scheme == "https" &&
-            (
-                host == "pilane.ir" ||
-                host.endsWith(".pilane.ir")
-            )
+                (
+                    host == "pilane.ir" ||
+                    host.endsWith(".pilane.ir")
+                )
 
-        if (!isTrustedDomain) {
-            return
-        }
+        if (!isTrustedDomain) return
 
         val deviceId = getOrCreateDeviceId()
         val deviceName = getDeviceName()
@@ -310,7 +314,6 @@ connectToMusicService()
                 put("device_name", deviceName)
             }
 
-            // تبدیل JSON به رشته امن برای استفاده در JavaScript
             val safePayload = JSONObject.quote(payload.toString())
 
             val javascript = """
@@ -368,10 +371,7 @@ connectToMusicService()
                 })();
             """.trimIndent()
 
-            webView.evaluateJavascript(
-                javascript,
-                null
-            )
+            webView.evaluateJavascript(javascript, null)
 
             android.util.Log.d(
                 "PilaneFCM",
@@ -399,7 +399,6 @@ connectToMusicService()
             Context.MODE_PRIVATE
         )
 
-        // اگر قبلاً کپی شده، پنجره نمایش داده نشود
         if (
             preferences.getBoolean(
                 firebaseTokenCopiedKey,
@@ -636,7 +635,6 @@ connectToMusicService()
                 JSONArray()
             }
 
-            // هر بار لمس اعلان یک رویداد مستقل است؛ موارد تکراری حذف نمی‌شوند.
             queue.put(notificationId)
 
             preferences.edit()
@@ -685,7 +683,7 @@ connectToMusicService()
     }
 
     // ==========================================
-    // حذف فقط اولین رویداد ارسال‌شده
+    // حذف اولین رویداد ارسال‌شده
     // ==========================================
 
     private fun removeFirstPendingNotificationClick(notificationId: Long) {
@@ -840,13 +838,11 @@ connectToMusicService()
 
                     val sent = sendNotificationClickToServer(notificationId)
 
-                    // در صورت خطا، رویداد در صف باقی می‌ماند تا بعداً دوباره ارسال شود.
                     if (!sent) {
                         uploadFailed = true
                         break
                     }
 
-                    // فقط یک مورد از شناسه حذف می‌شود تا کلیک‌های تکراری حفظ شوند.
                     removeFirstPendingNotificationClick(notificationId)
                 }
 
@@ -854,8 +850,8 @@ connectToMusicService()
 
                 clickUploadInProgress.set(false)
 
-                // اگر هنگام پایان Thread کلیک جدیدی اضافه شده باشد، صف دوباره اجرا شود.
-                if (!uploadFailed &&
+                if (
+                    !uploadFailed &&
                     getFirstPendingNotificationClick() != null
                 ) {
                     processPendingNotificationClicks()
@@ -918,7 +914,7 @@ connectToMusicService()
 
             val isValidHost =
                 host == "pilane.ir" ||
-                host.endsWith(".pilane.ir")
+                    host.endsWith(".pilane.ir")
 
             if (
                 uri.scheme == "https" &&
@@ -970,6 +966,7 @@ connectToMusicService()
         setIntent(intent)
 
         val notificationId = getNotificationId(intent)
+
         queueNotificationClick(notificationId)
         intent.removeExtra("notification_id")
 
@@ -986,49 +983,187 @@ connectToMusicService()
     }
 
     // ==========================================
-// اتصال به سرویس پخش موسیقی
-// ==========================================
+    // اتصال به سرویس پخش موسیقی
+    // ==========================================
 
-private fun connectToMusicService() {
+    private fun connectToMusicService() {
 
-    val sessionToken = SessionToken(
-        this,
-        ComponentName(
+        val sessionToken = SessionToken(
             this,
-            MusicPlaybackService::class.java
+            ComponentName(
+                this,
+                MusicPlaybackService::class.java
+            )
         )
-    )
 
-    val controllerFuture =
-        MediaController.Builder(this, sessionToken)
-            .buildAsync()
+        val controllerFuture =
+            MediaController.Builder(this, sessionToken)
+                .buildAsync()
 
-    mediaControllerFuture = controllerFuture
+        mediaControllerFuture = controllerFuture
 
-    controllerFuture.addListener({
+        controllerFuture.addListener({
 
-        try {
+            try {
 
-            mediaController = controllerFuture.get()
+                mediaController = controllerFuture.get()
 
-            android.util.Log.d(
-                "PilaneMusic",
-                "Music service connected successfully"
-            )
+                android.util.Log.d(
+                    "PilaneMusic",
+                    "Music service connected successfully"
+                )
 
-        } catch (e: Exception) {
+            } catch (e: Exception) {
 
-            android.util.Log.e(
-                "PilaneMusic",
-                "Music service connection failed",
-                e
-            )
+                android.util.Log.e(
+                    "PilaneMusic",
+                    "Music service connection failed",
+                    e
+                )
+            }
+
+        }, { command ->
+            runOnUiThread(command)
+        })
+    }
+
+    // ==========================================
+    // پل ارتباطی JavaScript سایت با اندروید
+    // ==========================================
+
+    private inner class PilaneMusicBridge {
+
+        // بررسی دامنه مجاز
+        private fun isTrustedPage(): Boolean {
+
+            return try {
+
+                val uri = Uri.parse(webView.url ?: return false)
+                val host = uri.host?.lowercase() ?: return false
+
+                uri.scheme == "https" &&
+                    (
+                        host == "pilane.ir" ||
+                            host.endsWith(".pilane.ir")
+                    )
+
+            } catch (e: Exception) {
+                false
+            }
         }
 
-    }, { command ->
-        runOnUiThread(command)
-    })
-}
+        // شروع پخش آهنگ
+        @JavascriptInterface
+        fun play(
+            audioUrl: String,
+            title: String,
+            artist: String,
+            artworkUrl: String
+        ) {
+
+            if (!isTrustedPage()) return
+
+            // فقط آدرس HTTPS پذیرفته می‌شود
+            val audioUri = try {
+                Uri.parse(audioUrl)
+            } catch (e: Exception) {
+                return
+            }
+
+            if (audioUri.scheme != "https") return
+
+            runOnUiThread {
+
+                try {
+
+                    val controller =
+                        mediaController ?: return@runOnUiThread
+
+                    val artworkUri = try {
+
+                        Uri.parse(artworkUrl).takeIf {
+                            it.scheme == "https"
+                        }
+
+                    } catch (e: Exception) {
+                        null
+                    }
+
+                    val metadata = MediaMetadata.Builder()
+                        .setTitle(title.take(200))
+                        .setArtist(artist.take(200))
+                        .setArtworkUri(artworkUri)
+                        .build()
+
+                    val mediaItem = MediaItem.Builder()
+                        .setUri(audioUri)
+                        .setMediaMetadata(metadata)
+                        .build()
+
+                    controller.setMediaItem(mediaItem)
+                    controller.prepare()
+                    controller.play()
+
+                    android.util.Log.d(
+                        "PilaneMusic",
+                        "Native playback started: $title"
+                    )
+
+                } catch (e: Exception) {
+
+                    android.util.Log.e(
+                        "PilaneMusic",
+                        "Native playback error",
+                        e
+                    )
+                }
+            }
+        }
+
+        // توقف پخش
+        @JavascriptInterface
+        fun pause() {
+
+            if (!isTrustedPage()) return
+
+            runOnUiThread {
+                mediaController?.pause()
+            }
+        }
+
+        // ادامه پخش
+        @JavascriptInterface
+        fun resume() {
+
+            if (!isTrustedPage()) return
+
+            runOnUiThread {
+                mediaController?.play()
+            }
+        }
+
+        // تغییر موقعیت پخش
+        @JavascriptInterface
+        fun seekTo(positionMs: Long) {
+
+            if (!isTrustedPage()) return
+
+            runOnUiThread {
+                mediaController?.seekTo(positionMs.coerceAtLeast(0L))
+            }
+        }
+
+        // توقف کامل
+        @JavascriptInterface
+        fun stop() {
+
+            if (!isTrustedPage()) return
+
+            runOnUiThread {
+                mediaController?.stop()
+            }
+        }
+    }
 
     private fun dp(value: Int): Int {
         return (value * resources.displayMetrics.density).toInt()
@@ -1228,6 +1363,12 @@ private fun connectToMusicService() {
 
         val settings = webView.settings
 
+        // فعال‌سازی پل ارتباطی JavaScript
+        webView.addJavascriptInterface(
+            PilaneMusicBridge(),
+            "PilaneMusic"
+        )
+
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
@@ -1265,10 +1406,10 @@ private fun connectToMusicService() {
 
                 val isInternal =
                     uri.scheme == "https" &&
-                    (
-                        host == "pilane.ir" ||
-                        host.endsWith(".pilane.ir")
-                    )
+                        (
+                            host == "pilane.ir" ||
+                                host.endsWith(".pilane.ir")
+                        )
 
                 if (isInternal) {
                     return false
@@ -1320,8 +1461,6 @@ private fun connectToMusicService() {
                 offlineLayout.visibility = View.GONE
                 webView.visibility = View.VISIBLE
 
-                // ثبت یا به‌روزرسانی دستگاه پس از بارگذاری صفحه
-                // کوکی نشست WebView نیز همراه درخواست ارسال می‌شود
                 registerFirebaseTokenWithServer()
             }
 
@@ -1351,7 +1490,6 @@ private fun connectToMusicService() {
             }
         }
 
-        
         webView.webChromeClient = object : WebChromeClient() {
 
             override fun onProgressChanged(
@@ -1458,46 +1596,40 @@ private fun connectToMusicService() {
                     return@setDownloadListener
                 }
 
-// دریافت نام فایل
-// دریافت نام اصلی آهنگ از پارامتر ارسالی سایت
+                // دریافت نام اصلی آهنگ از سایت
+                val requestedFileName =
+                    downloadUri.getQueryParameter("download_name")
 
-val requestedFileName =
-    downloadUri.getQueryParameter("download_name")
+                var fileName = if (!requestedFileName.isNullOrBlank()) {
+                    requestedFileName
+                } else {
+                    URLUtil.guessFileName(
+                        url,
+                        contentDisposition,
+                        mimeType
+                    )
+                }
 
-// اگر نام از سایت ارسال نشده بود، از هدر یا URL استفاده کن
-var fileName = if (!requestedFileName.isNullOrBlank()) {
-    requestedFileName
-} else {
-    URLUtil.guessFileName(
-        url,
-        contentDisposition,
-        mimeType
-    )
-}
+                // پاک‌سازی کاراکترهای غیرمجاز
+                fileName = fileName
+                    .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "-")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                    .trim('.', ' ')
 
-// پاک‌سازی کاراکترهای غیرمجاز
-fileName = fileName
-    .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "-")
-    .replace(Regex("""\s+"""), " ")
-    .trim()
-    .trim('.', ' ')
+                if (fileName.isBlank()) {
+                    fileName = "pilane_download"
+                }
 
-// اگر نام خالی بود
-if (fileName.isBlank()) {
-    fileName = "pilane_download"
-}
-
-// تعیین پسوند MP3
-fileName = fileName
-    .removeSuffix(".mp3")
-    .removeSuffix(".MP3") + ".mp3"
+                fileName = fileName
+                    .removeSuffix(".mp3")
+                    .removeSuffix(".MP3") + ".mp3"
 
                 // دریافت کوکی نشست کاربر
                 val cookies = CookieManager
                     .getInstance()
                     .getCookie(url)
 
-                // ساخت درخواست دانلود
                 val request =
                     DownloadManager.Request(downloadUri)
 
@@ -1514,7 +1646,6 @@ fileName = fileName
                 request.setAllowedOverMetered(true)
                 request.setAllowedOverRoaming(false)
 
-                // ارسال User-Agent مرورگر
                 if (!userAgent.isNullOrBlank()) {
 
                     request.addRequestHeader(
@@ -1523,7 +1654,6 @@ fileName = fileName
                     )
                 }
 
-                // ارسال کوکی برای حفظ نشست کاربر
                 if (!cookies.isNullOrBlank()) {
 
                     request.addRequestHeader(
@@ -1532,19 +1662,15 @@ fileName = fileName
                     )
                 }
 
-                // تعیین نوع فایل
                 if (!mimeType.isNullOrBlank()) {
-
                     request.setMimeType(mimeType)
                 }
 
-                // ذخیره در پوشه Downloads گوشی
                 request.setDestinationInExternalPublicDir(
                     Environment.DIRECTORY_DOWNLOADS,
                     fileName
                 )
 
-                // شروع دانلود توسط اندروید
                 val downloadManager =
                     getSystemService(
                         Context.DOWNLOAD_SERVICE
@@ -1578,9 +1704,7 @@ fileName = fileName
                 ).show()
             }
         }
-
     }
-
 
     // ==========================================
     // پنجره گرافیکی تأیید خروج از اپلیکیشن
