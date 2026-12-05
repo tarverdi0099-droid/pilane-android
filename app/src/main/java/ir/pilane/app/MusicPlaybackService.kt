@@ -2,7 +2,6 @@ package ir.pilane.app
 
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -16,7 +15,8 @@ class MusicPlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        exoPlayer = ExoPlayer.Builder(this).build().apply {
+        val player = ExoPlayer.Builder(this).build().apply {
+
             setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -24,10 +24,40 @@ class MusicPlaybackService : MediaSessionService() {
                     .build(),
                 true
             )
+
             setHandleAudioBecomingNoisy(true)
+
+            addListener(object : Player.Listener {
+
+                override fun onPlaybackStateChanged(
+                    playbackState: Int
+                ) {
+                    android.util.Log.d(
+                        "PilaneMusic",
+                        "Playback state changed: $playbackState"
+                    )
+                }
+
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    android.util.Log.d(
+                        "PilaneMusic",
+                        "Is playing: $isPlaying"
+                    )
+                }
+
+                override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                    android.util.Log.e(
+                        "PilaneMusic",
+                        "Playback error",
+                        error
+                    )
+                }
+            })
         }
 
-        mediaSession = MediaSession.Builder(this, exoPlayer!!)
+        exoPlayer = player
+
+        mediaSession = MediaSession.Builder(this, player)
             .build()
     }
 
@@ -37,10 +67,17 @@ class MusicPlaybackService : MediaSessionService() {
         return mediaSession
     }
 
-    override fun onDestroy() {
-        mediaSession?.run {
-            release()
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        val player = exoPlayer
+
+        if (player == null || !player.isPlaying) {
+            stopSelf()
         }
+    }
+
+    override fun onDestroy() {
+
+        mediaSession?.release()
         mediaSession = null
 
         exoPlayer?.release()
