@@ -1,7 +1,6 @@
 package ir.pilane.app
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
@@ -14,6 +13,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -25,16 +27,19 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.URLUtil
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import android.app.DownloadManager
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.firebase.messaging.FirebaseMessaging
@@ -44,9 +49,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
-import android.app.DownloadManager
-import android.os.Environment
-import android.webkit.URLUtil
 import android.content.ComponentName
 
 class MainActivity : AppCompatActivity() {
@@ -88,11 +90,37 @@ class MainActivity : AppCompatActivity() {
     // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
 
+    // ==========================================
     // کنترلر پخش موسیقی
+    // ==========================================
+
     private var mediaController: MediaController? = null
 
     private var mediaControllerFuture:
         com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
+
+    // اطلاعات آهنگی که پیش از اتصال سرویس درخواست شده است
+    private data class PendingTrack(
+        val audioUrl: String,
+        val title: String,
+        val artist: String,
+        val artworkUrl: String
+    )
+
+    private var pendingTrack: PendingTrack? = null
+
+    // ارسال وضعیت و زمان پخش به WebView
+    private val musicHandler = Handler(Looper.getMainLooper())
+
+    private val musicUpdateRunnable = object : Runnable {
+        override fun run() {
+            sendPlayerStateToWeb()
+
+            if (mediaController?.isPlaying == true) {
+                musicHandler.postDelayed(this, 500)
+            }
+        }
+    }
 
     // ==========================================
     // شروع Activity
@@ -129,7 +157,7 @@ class MainActivity : AppCompatActivity() {
         )
 
         val progressParams = FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
             dp(5)
         )
 
@@ -979,6 +1007,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         processPendingNotificationClicks()
+        sendPlayerStateToWeb()
     }
 
     // ==========================================
@@ -1005,12 +1034,71 @@ class MainActivity : AppCompatActivity() {
 
             try {
 
-                mediaController = controllerFuture.get()
+                val controller = controllerFuture.get()
+
+                mediaController = controller
+
+                controller.addListener(object : Player.Listener {
+
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+
+                        sendPlayerStateToWeb()
+
+                        musicHandler.removeCallbacks(
+                            musicUpdateRunnable
+                        )
+
+                        if (isPlaying) {
+                            musicHandler.post(musicUpdateRunnable)
+                        }
+                    }
+
+                    override fun onPlaybackStateChanged(
+                        playbackState: Int
+                    ) {
+                        sendPlayerStateToWeb()
+                    }
+
+                    override fun onMediaItemTransition(
+                        mediaItem: MediaItem?,
+                        reason: Int
+                    ) {
+                        sendPlayerStateToWeb()
+                    }
+
+                    override fun onPlayerError(
+                        error: androidx.media3.common.PlaybackException
+                    ) {
+
+                        android.util.Log.e(
+                            "PilaneMusic",
+                            "Player error",
+                            error
+                        )
+
+                        sendPlayerStateToWeb()
+                    }
+                })
 
                 android.util.Log.d(
                     "PilaneMusic",
                     "Music service connected successfully"
                 )
+
+                // اجرای درخواست پخش منتظرمانده
+                pendingTrack?.let { track ->
+
+                    pendingTrack = null
+
+                    playNativeTrack(
+                        track.audioUrl,
+                        track.title,
+                        track.artist,
+                        track.artworkUrl
+                    )
+                }
+
+                sendPlayerStateToWeb()
 
             } catch (e: Exception) {
 
@@ -1024,6 +1112,159 @@ class MainActivity : AppCompatActivity() {
         }, { command ->
             runOnUiThread(command)
         })
+    }
+
+    // ==========================================
+    // شروع پخش واقعی با ExoPlayer
+    // ==========================================
+
+    private fun playNativeTrack(
+        audioUrl: String,
+        title: String,
+        artist: String,
+        artworkUrl: String
+    ) {
+
+        val controller = mediaController
+
+        if (controller == null) {
+
+            pendingTrack = PendingTrack(
+                audioUrl,
+                title,
+                artist,
+                artworkUrl
+            )
+
+            return
+        }
+
+        try {
+
+            val audioUri = Uri.parse(audioUrl)
+
+            if (
+                audioUri.scheme != "https" ||
+                audioUri.host.isNullOrBlank()
+            ) {
+                return
+            }
+
+            val artworkUri = try {
+
+                Uri.parse(artworkUrl).takeIf {
+                    it.scheme == "https"
+                }
+
+            } catch (e: Exception) {
+                null
+            }
+
+            val metadata = MediaMetadata.Builder()
+                .setTitle(title.take(200))
+                .setArtist(artist.take(200))
+                .setArtworkUri(artworkUri)
+                .build()
+
+            val mediaItem = MediaItem.Builder()
+                .setUri(audioUri)
+                .setMediaMetadata(metadata)
+                .build()
+
+            controller.setMediaItem(mediaItem)
+            controller.prepare()
+            controller.play()
+
+            android.util.Log.d(
+                "PilaneMusic",
+                "Native playback started: $title"
+            )
+
+        } catch (e: Exception) {
+
+            android.util.Log.e(
+                "PilaneMusic",
+                "Native playback error",
+                e
+            )
+        }
+    }
+
+    // ==========================================
+    // ارسال وضعیت پخش به سایت
+    // ==========================================
+
+    private fun sendPlayerStateToWeb() {
+
+        if (!::webView.isInitialized) return
+
+        val controller = mediaController ?: return
+
+        if (webView.url.isNullOrBlank()) return
+
+        val currentUri = try {
+            Uri.parse(webView.url)
+        } catch (e: Exception) {
+            return
+        }
+
+        val host = currentUri.host?.lowercase() ?: return
+
+        if (
+            currentUri.scheme != "https" ||
+            (host != "pilane.ir" && !host.endsWith(".pilane.ir"))
+        ) {
+            return
+        }
+
+        val mediaItem = controller.currentMediaItem
+
+        val data = JSONObject().apply {
+            put("playing", controller.isPlaying)
+
+            put(
+                "position",
+                controller.currentPosition.coerceAtLeast(0L)
+            )
+
+            put(
+                "duration",
+                controller.duration.takeIf { it >= 0L } ?: 0L
+            )
+
+            put(
+                "buffered",
+                controller.bufferedPosition.coerceAtLeast(0L)
+            )
+
+            put("state", controller.playbackState)
+
+            put(
+                "title",
+                mediaItem?.mediaMetadata?.title?.toString() ?: ""
+            )
+
+            put(
+                "artist",
+                mediaItem?.mediaMetadata?.artist?.toString() ?: ""
+            )
+        }
+
+        val javascript = """
+            if (
+                window.PilaneNative &&
+                typeof window.PilaneNative.onPlayerUpdate === 'function'
+            ) {
+                window.PilaneNative.onPlayerUpdate($data);
+            }
+        """.trimIndent()
+
+        webView.post {
+
+            if (!isFinishing && !isDestroyed) {
+                webView.evaluateJavascript(javascript, null)
+            }
+        }
     }
 
     // ==========================================
@@ -1062,60 +1303,27 @@ class MainActivity : AppCompatActivity() {
 
             if (!isTrustedPage()) return
 
-            // فقط آدرس HTTPS پذیرفته می‌شود
             val audioUri = try {
                 Uri.parse(audioUrl)
             } catch (e: Exception) {
                 return
             }
 
-            if (audioUri.scheme != "https") return
+            if (
+                audioUri.scheme != "https" ||
+                audioUri.host.isNullOrBlank()
+            ) {
+                return
+            }
 
             runOnUiThread {
 
-                try {
-
-                    val controller =
-                        mediaController ?: return@runOnUiThread
-
-                    val artworkUri = try {
-
-                        Uri.parse(artworkUrl).takeIf {
-                            it.scheme == "https"
-                        }
-
-                    } catch (e: Exception) {
-                        null
-                    }
-
-                    val metadata = MediaMetadata.Builder()
-                        .setTitle(title.take(200))
-                        .setArtist(artist.take(200))
-                        .setArtworkUri(artworkUri)
-                        .build()
-
-                    val mediaItem = MediaItem.Builder()
-                        .setUri(audioUri)
-                        .setMediaMetadata(metadata)
-                        .build()
-
-                    controller.setMediaItem(mediaItem)
-                    controller.prepare()
-                    controller.play()
-
-                    android.util.Log.d(
-                        "PilaneMusic",
-                        "Native playback started: $title"
-                    )
-
-                } catch (e: Exception) {
-
-                    android.util.Log.e(
-                        "PilaneMusic",
-                        "Native playback error",
-                        e
-                    )
-                }
+                playNativeTrack(
+                    audioUri.toString(),
+                    title,
+                    artist,
+                    artworkUrl
+                )
             }
         }
 
@@ -1148,7 +1356,9 @@ class MainActivity : AppCompatActivity() {
             if (!isTrustedPage()) return
 
             runOnUiThread {
-                mediaController?.seekTo(positionMs.coerceAtLeast(0L))
+                mediaController?.seekTo(
+                    positionMs.coerceAtLeast(0L)
+                )
             }
         }
 
@@ -1159,6 +1369,7 @@ class MainActivity : AppCompatActivity() {
             if (!isTrustedPage()) return
 
             runOnUiThread {
+                pendingTrack = null
                 mediaController?.stop()
             }
         }
@@ -1461,6 +1672,9 @@ class MainActivity : AppCompatActivity() {
                 webView.visibility = View.VISIBLE
 
                 registerFirebaseTokenWithServer()
+
+                // ارسال وضعیت فعلی آهنگ پس از بارگذاری صفحه
+                sendPlayerStateToWeb()
             }
 
             override fun onReceivedError(
@@ -1899,10 +2113,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
 
+        musicHandler.removeCallbacks(musicUpdateRunnable)
+
+        mediaControllerFuture?.let {
+            MediaController.releaseFuture(it)
+        }
+
+        mediaControllerFuture = null
+        mediaController = null
+        pendingTrack = null
+
         fileUploadCallback?.onReceiveValue(null)
         fileUploadCallback = null
 
         webView.stopLoading()
+        webView.removeJavascriptInterface("PilaneMusic")
         webView.destroy()
 
         super.onDestroy()
