@@ -1194,78 +1194,88 @@ class MainActivity : AppCompatActivity() {
     // ارسال وضعیت پخش به سایت
     // ==========================================
 
-    private fun sendPlayerStateToWeb() {
+    
+private fun sendPlayerStateToWeb() {
 
-        if (!::webView.isInitialized) return
+    if (!::webView.isInitialized) return
 
-        val controller = mediaController ?: return
+    val controller = mediaController ?: return
 
-        if (webView.url.isNullOrBlank()) return
+    if (webView.url.isNullOrBlank()) return
 
-        val currentUri = try {
-            Uri.parse(webView.url)
-        } catch (e: Exception) {
-            return
-        }
+    val currentUri = try {
+        Uri.parse(webView.url)
+    } catch (e: Exception) {
+        return
+    }
 
-        val host = currentUri.host?.lowercase() ?: return
+    val host = currentUri.host?.lowercase() ?: return
 
+    if (
+        currentUri.scheme != "https" ||
+        (host != "pilane.ir" && !host.endsWith(".pilane.ir"))
+    ) {
+        return
+    }
+
+    val mediaItem = controller.currentMediaItem
+
+    val data = JSONObject().apply {
+
+        put(
+            "isPlaying",
+            controller.isPlaying
+        )
+
+        put(
+            "currentPosition",
+            controller.currentPosition.coerceAtLeast(0L)
+        )
+
+        put(
+            "duration",
+            controller.duration.takeIf { it >= 0L } ?: 0L
+        )
+
+        put(
+            "buffered",
+            controller.bufferedPosition.coerceAtLeast(0L)
+        )
+
+        put(
+            "playbackState",
+            controller.playbackState
+        )
+
+        put(
+            "title",
+            mediaItem?.mediaMetadata?.title?.toString() ?: ""
+        )
+
+        put(
+            "artist",
+            mediaItem?.mediaMetadata?.artist?.toString() ?: ""
+        )
+
+        put("error", JSONObject.NULL)
+    }
+
+    val javascript = """
         if (
-            currentUri.scheme != "https" ||
-            (host != "pilane.ir" && !host.endsWith(".pilane.ir"))
+            typeof window.onPilaneNativePlayerState === 'function'
         ) {
-            return
+            window.onPilaneNativePlayerState($data);
         }
+    """.trimIndent()
 
-        val mediaItem = controller.currentMediaItem
+    webView.post {
 
-        val data = JSONObject().apply {
-            put("playing", controller.isPlaying)
-
-            put(
-                "position",
-                controller.currentPosition.coerceAtLeast(0L)
-            )
-
-            put(
-                "duration",
-                controller.duration.takeIf { it >= 0L } ?: 0L
-            )
-
-            put(
-                "buffered",
-                controller.bufferedPosition.coerceAtLeast(0L)
-            )
-
-            put("state", controller.playbackState)
-
-            put(
-                "title",
-                mediaItem?.mediaMetadata?.title?.toString() ?: ""
-            )
-
-            put(
-                "artist",
-                mediaItem?.mediaMetadata?.artist?.toString() ?: ""
-            )
-        }
-
-        val javascript = """
-            if (
-                window.PilaneNative &&
-                typeof window.PilaneNative.onPlayerUpdate === 'function'
-            ) {
-                window.PilaneNative.onPlayerUpdate($data);
-            }
-        """.trimIndent()
-
-        webView.post {
-
-            if (!isFinishing && !isDestroyed) {
-                webView.evaluateJavascript(javascript, null)
-            }
+        if (!isFinishing && !isDestroyed) {
+            webView.evaluateJavascript(javascript, null)
         }
     }
+}
+
 
     // ==========================================
     // پل ارتباطی JavaScript سایت با اندروید
