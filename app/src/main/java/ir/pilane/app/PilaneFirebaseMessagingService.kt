@@ -1,3 +1,4 @@
+
 package ir.pilane.app
 
 import android.app.Notification
@@ -42,13 +43,6 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         super.onMessageReceived(message)
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-    android.widget.Toast.makeText(
-        applicationContext,
-        "پیام Firebase دریافت شد",
-        android.widget.Toast.LENGTH_LONG
-    ).show()
-}
 
         try {
             val data = message.data
@@ -103,39 +97,37 @@ class PilaneFirebaseMessagingService : FirebaseMessagingService() {
                 button2Url = button2Url
             )
 
-            
-// دریافت تصویر در پس‌زمینه
-if (imageUrl != null) {
+            // دریافت تصویر در پس‌زمینه
+            if (imageUrl != null) {
 
-    Thread {
-        try {
-            val bitmap = downloadNotificationImage(imageUrl)
+                Thread {
+                    try {
+                        val bitmap = downloadNotificationImage(imageUrl)
 
-            if (bitmap != null) {
-                showNotification(
-                    title = title,
-                    body = body,
-                    targetUrl = targetUrl,
-                    notificationId = notificationId,
-                    notificationCode = notificationCode,
-                    imageBitmap = bitmap,
-                    button1Text = button1Text,
-                    button1Url = button1Url,
-                    button2Text = button2Text,
-                    button2Url = button2Url
-                )
+                        if (bitmap != null) {
+                            showNotification(
+                                title = title,
+                                body = body,
+                                targetUrl = targetUrl,
+                                notificationId = notificationId,
+                                notificationCode = notificationCode,
+                                imageBitmap = bitmap,
+                                button1Text = button1Text,
+                                button1Url = button1Url,
+                                button2Text = button2Text,
+                                button2Url = button2Url
+                            )
+                        }
+
+                    } catch (e: Exception) {
+                        Log.e(
+                            TAG,
+                            "Could not update notification image",
+                            e
+                        )
+                    }
+                }.start()
             }
-
-        } catch (e: Exception) {
-            Log.e(
-                TAG,
-                "Could not update notification image",
-                e
-            )
-        }
-    }.start()
-}
-
 
         } catch (e: Exception) {
             Log.e(TAG, "Error processing FCM message", e)
@@ -276,27 +268,27 @@ if (imageUrl != null) {
 
     private fun resolveNotificationIcon(): Int {
 
-    // بررسی آیکون اختصاصی اعلان
-    val notificationIcon = resources.getIdentifier(
-        "ic_stat_notification",
-        "drawable",
-        packageName
-    )
+        // بررسی آیکون اختصاصی اعلان
+        val notificationIcon = resources.getIdentifier(
+            "ic_stat_notification",
+            "drawable",
+            packageName
+        )
 
-    if (notificationIcon != 0) {
-        return notificationIcon
+        if (notificationIcon != 0) {
+            return notificationIcon
+        }
+
+        // استفاده از آیکون برنامه
+        val appIcon = applicationInfo.icon
+
+        if (appIcon != 0) {
+            return appIcon
+        }
+
+        // آیکون پیش‌فرض اندروید
+        return android.R.drawable.ic_dialog_info
     }
-
-    // استفاده از آیکون برنامه
-    val appIcon = applicationInfo.icon
-
-    if (appIcon != 0) {
-        return appIcon
-    }
-
-    // آیکون پیش‌فرض اندروید
-    return android.R.drawable.ic_dialog_info
-}
 
     private fun createNotificationCode(
         notificationId: Long?,
@@ -432,13 +424,6 @@ if (imageUrl != null) {
                 notificationCode,
                 notification
             )
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-    android.widget.Toast.makeText(
-        applicationContext,
-        "اعلان با موفقیت به سیستم ارسال شد",
-        android.widget.Toast.LENGTH_LONG
-    ).show()
-}
 
             Log.d(
                 TAG,
@@ -446,14 +431,6 @@ if (imageUrl != null) {
             )
 
         } catch (e: Exception) {
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-    android.widget.Toast.makeText(
-        applicationContext,
-        "خطا در ساخت اعلان: ${e.message}",
-        android.widget.Toast.LENGTH_LONG
-    ).show()
-}
-
             Log.e(TAG, "Could not display notification", e)
         }
     }
