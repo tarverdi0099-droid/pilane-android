@@ -1,3 +1,4 @@
+
 package ir.pilane.app
 
 import android.annotation.SuppressLint
@@ -66,7 +67,6 @@ class MainActivity : AppCompatActivity() {
         "pilane_firebase_preferences"
 
     private val firebaseTokenKey = "fcm_token"
-    private val firebaseTokenCopiedKey = "fcm_token_copied"
     private val firebaseDeviceIdKey = "fcm_device_id"
 
     // صف پایدار کلیک اعلان‌ها؛ کلیک‌های تکراری نیز جداگانه ذخیره می‌شوند.
@@ -125,7 +125,7 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
 
-        // دریافت توکن Firebase
+        // دریافت توکن Firebase بدون نمایش پنجره
         getFirebaseToken()
 
         // درخواست اجازه نمایش اعلان
@@ -159,7 +159,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     // ==========================================
-    // دریافت توکن Firebase
+    // دریافت خودکار توکن Firebase
     // ==========================================
 
     private fun getFirebaseToken() {
@@ -203,9 +203,6 @@ class MainActivity : AppCompatActivity() {
 
                 // ثبت خودکار توکن در سرور
                 registerFirebaseTokenWithServer()
-
-                // نمایش پنجره توکن در صورت کپی نشدن
-                showFirebaseTokenDialog(token)
             }
     }
 
@@ -376,134 +373,6 @@ class MainActivity : AppCompatActivity() {
                 e
             )
         }
-    }
-
-    // ==========================================
-    // نمایش پنجره توکن Firebase
-    // ==========================================
-
-    private fun showFirebaseTokenDialog(token: String) {
-
-        val preferences = getSharedPreferences(
-            firebasePreferences,
-            Context.MODE_PRIVATE
-        )
-
-        // اگر قبلاً کپی شده، پنجره نمایش داده نشود
-        if (
-            preferences.getBoolean(
-                firebaseTokenCopiedKey,
-                false
-            )
-        ) {
-            return
-        }
-
-        val tokenText = TextView(this).apply {
-
-            text = token
-            textSize = 12f
-            setTextColor(Color.rgb(35, 35, 35))
-
-            setTextIsSelectable(true)
-
-            setPadding(
-                dp(16),
-                dp(14),
-                dp(16),
-                dp(14)
-            )
-
-            textDirection = View.TEXT_DIRECTION_LTR
-            gravity = Gravity.CENTER_VERTICAL
-
-            background = GradientDrawable().apply {
-                setColor(Color.rgb(245, 245, 250))
-                cornerRadius = dp(12).toFloat()
-                setStroke(
-                    dp(1),
-                    Color.rgb(220, 220, 230)
-                )
-            }
-        }
-
-        val container = LinearLayout(this).apply {
-
-            orientation = LinearLayout.VERTICAL
-
-            setPadding(
-                dp(20),
-                dp(10),
-                dp(20),
-                dp(5)
-            )
-
-            addView(
-                tokenText,
-                LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
-
-        val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("توکن Firebase گوشی")
-            .setMessage(
-                "این کد شناسه اختصاصی دستگاه شماست. برای اتصال به سرور پیلانه آن را کپی کنید."
-            )
-            .setView(container)
-            .setPositiveButton("کپی توکن", null)
-            .setNegativeButton("بعداً", null)
-            .setCancelable(true)
-            .create()
-
-        dialog.setOnShowListener {
-
-            dialog.getButton(
-                android.app.AlertDialog.BUTTON_POSITIVE
-            ).setOnClickListener {
-
-                try {
-
-                    val clipboard =
-                        getSystemService(Context.CLIPBOARD_SERVICE)
-                            as android.content.ClipboardManager
-
-                    clipboard.setPrimaryClip(
-                        android.content.ClipData.newPlainText(
-                            "Pilane FCM Token",
-                            token
-                        )
-                    )
-
-                    preferences.edit()
-                        .putBoolean(
-                            firebaseTokenCopiedKey,
-                            true
-                        )
-                        .apply()
-
-                    Toast.makeText(
-                        this,
-                        "توکن با موفقیت کپی شد",
-                        Toast.LENGTH_LONG
-                    ).show()
-
-                    dialog.dismiss()
-
-                } catch (e: Exception) {
-
-                    Toast.makeText(
-                        this,
-                        "کپی توکن انجام نشد",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-
-        dialog.show()
     }
 
     // ==========================================
@@ -1296,7 +1165,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        
         webView.webChromeClient = object : WebChromeClient() {
 
             override fun onProgressChanged(
@@ -1403,39 +1271,39 @@ class MainActivity : AppCompatActivity() {
                     return@setDownloadListener
                 }
 
-// دریافت نام فایل
-// دریافت نام اصلی آهنگ از پارامتر ارسالی سایت
+                // دریافت نام فایل
+                // دریافت نام اصلی آهنگ از پارامتر ارسالی سایت
 
-val requestedFileName =
-    downloadUri.getQueryParameter("download_name")
+                val requestedFileName =
+                    downloadUri.getQueryParameter("download_name")
 
-// اگر نام از سایت ارسال نشده بود، از هدر یا URL استفاده کن
-var fileName = if (!requestedFileName.isNullOrBlank()) {
-    requestedFileName
-} else {
-    URLUtil.guessFileName(
-        url,
-        contentDisposition,
-        mimeType
-    )
-}
+                // اگر نام از سایت ارسال نشده بود، از هدر یا URL استفاده کن
+                var fileName = if (!requestedFileName.isNullOrBlank()) {
+                    requestedFileName
+                } else {
+                    URLUtil.guessFileName(
+                        url,
+                        contentDisposition,
+                        mimeType
+                    )
+                }
 
-// پاک‌سازی کاراکترهای غیرمجاز
-fileName = fileName
-    .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "-")
-    .replace(Regex("""\s+"""), " ")
-    .trim()
-    .trim('.', ' ')
+                // پاک‌سازی کاراکترهای غیرمجاز
+                fileName = fileName
+                    .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "-")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+                    .trim('.', ' ')
 
-// اگر نام خالی بود
-if (fileName.isBlank()) {
-    fileName = "pilane_download"
-}
+                // اگر نام خالی بود
+                if (fileName.isBlank()) {
+                    fileName = "pilane_download"
+                }
 
-// تعیین پسوند MP3
-fileName = fileName
-    .removeSuffix(".mp3")
-    .removeSuffix(".MP3") + ".mp3"
+                // تعیین پسوند MP3
+                fileName = fileName
+                    .removeSuffix(".mp3")
+                    .removeSuffix(".MP3") + ".mp3"
 
                 // دریافت کوکی نشست کاربر
                 val cookies = CookieManager
@@ -1523,9 +1391,7 @@ fileName = fileName
                 ).show()
             }
         }
-
     }
-
 
     // ==========================================
     // پنجره گرافیکی تأیید خروج از اپلیکیشن
