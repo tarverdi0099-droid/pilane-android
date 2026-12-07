@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -55,6 +56,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var offlineMessage: TextView
     private lateinit var exitButton: Button
 
+    // ==========================================
+    // سیستم هشدار VPN
+    // ==========================================
+
+    private lateinit var vpnWarningLayout: LinearLayout
+
+    private var vpnNetworkCallback:
+        ConnectivityManager.NetworkCallback? = null
+
+    private var lastVpnState: Boolean? = null
+
     // Callback انتخاب فایل WebView
     private var fileUploadCallback:
         android.webkit.ValueCallback<Array<Uri>>? = null
@@ -75,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private val notificationClickQueueKey = "pending_notification_clicks"
     private val clickQueueLock = Any()
     private val clickUploadInProgress = AtomicBoolean(false)
+
     private val clickTrackingUrl =
         "https://pilane.ir/track_fcm_notification_click.php"
 
@@ -179,6 +192,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // ==========================================
+    // onCreate
+    // ==========================================
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -218,6 +235,9 @@ class MainActivity : AppCompatActivity() {
 
         createOfflinePage()
 
+        // ساخت هشدار VPN
+        createVpnWarning()
+
         setContentView(rootLayout)
 
         configureWebView()
@@ -251,6 +271,326 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupBackButton()
+    }
+
+    // ==========================================
+    // سیستم تشخیص و هشدار VPN
+    // ==========================================
+
+    // ساخت نوار هشدار VPN
+
+    private fun createVpnWarning() {
+
+        vpnWarningLayout = LinearLayout(this).apply {
+
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+
+            setPadding(
+                dp(16),
+                dp(11),
+                dp(12),
+                dp(11)
+            )
+
+            background = GradientDrawable().apply {
+
+                setColor(Color.rgb(255, 244, 220))
+
+                cornerRadius = dp(16).toFloat()
+
+                setStroke(
+                    dp(1),
+                    Color.rgb(238, 177, 69)
+                )
+            }
+
+            elevation = dp(8).toFloat()
+
+            visibility = View.GONE
+        }
+
+        val vpnIcon = TextView(this).apply {
+
+            text = "⚠️"
+            textSize = 23f
+            gravity = Gravity.CENTER
+
+            layoutParams = LinearLayout.LayoutParams(
+                dp(38),
+                dp(38)
+            )
+        }
+
+        val warningText = TextView(this).apply {
+
+            text = "فیلترشکن شما فعال است!"
+
+            textSize = 14f
+
+            setTextColor(Color.rgb(110, 67, 15))
+
+            setTypeface(null, Typeface.BOLD)
+
+            gravity = Gravity.CENTER_VERTICAL
+
+            textDirection = View.TEXT_DIRECTION_RTL
+
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply {
+                marginStart = dp(8)
+            }
+        }
+
+        val closeIcon = TextView(this).apply {
+
+            text = "✕"
+            textSize = 17f
+
+            setTextColor(Color.rgb(130, 91, 35))
+
+            gravity = Gravity.CENTER
+
+            layoutParams = LinearLayout.LayoutParams(
+                dp(30),
+                dp(35)
+            )
+        }
+
+        closeIcon.setOnClickListener {
+
+            vpnWarningLayout.visibility = View.GONE
+        }
+
+        vpnWarningLayout.addView(vpnIcon)
+        vpnWarningLayout.addView(warningText)
+        vpnWarningLayout.addView(closeIcon)
+
+        val params = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+
+            gravity = Gravity.TOP
+
+            leftMargin = dp(12)
+            rightMargin = dp(12)
+            topMargin = dp(10)
+        }
+
+        rootLayout.addView(
+            vpnWarningLayout,
+            params
+        )
+    }
+
+    // بررسی فعال بودن VPN
+
+    private fun isVpnActive(): Boolean {
+
+        return try {
+
+            val connectivityManager =
+                getSystemService(Context.CONNECTIVITY_SERVICE)
+                    as ConnectivityManager
+
+            val networks = connectivityManager.allNetworks
+
+            for (network in networks) {
+
+                val capabilities =
+                    connectivityManager.getNetworkCapabilities(network)
+                        ?: continue
+
+                if (
+                    capabilities.hasTransport(
+                        NetworkCapabilities.TRANSPORT_VPN
+                    )
+                ) {
+                    return true
+                }
+            }
+
+            false
+
+        } catch (e: Exception) {
+
+            android.util.Log.e(
+                "PilaneVPN",
+                "VPN detection error",
+                e
+            )
+
+            false
+        }
+    }
+
+    // به‌روزرسانی وضعیت هشدار
+
+    private fun updateVpnWarning() {
+
+        if (!::vpnWarningLayout.isInitialized) return
+
+        val vpnActive = isVpnActive()
+
+        runOnUiThread {
+
+            if (vpnActive) {
+
+                if (lastVpnState != true) {
+
+                    vpnWarningLayout.visibility = View.VISIBLE
+
+                    vpnWarningLayout.bringToFront()
+
+                    lastVpnState = true
+
+                    android.util.Log.d(
+                        "PilaneVPN",
+                        "VPN is active"
+                    )
+                }
+
+            } else {
+
+                vpnWarningLayout.visibility = View.GONE
+
+                if (lastVpnState != false) {
+
+                    android.util.Log.d(
+                        "PilaneVPN",
+                        "VPN is disabled"
+                    )
+                }
+
+                lastVpnState = false
+            }
+        }
+    }
+
+    // شروع مانیتورینگ VPN
+
+    private fun startVpnMonitoring() {
+
+        if (vpnNetworkCallback != null) return
+
+        try {
+
+            val connectivityManager =
+                getSystemService(Context.CONNECTIVITY_SERVICE)
+                    as ConnectivityManager
+
+            val vpnRequest = NetworkRequest.Builder()
+                .addTransportType(
+                    NetworkCapabilities.TRANSPORT_VPN
+                )
+                .build()
+
+            vpnNetworkCallback =
+                object : ConnectivityManager.NetworkCallback() {
+
+                    override fun onAvailable(
+                        network: android.net.Network
+                    ) {
+
+                        updateVpnWarning()
+                    }
+
+                    override fun onLost(
+                        network: android.net.Network
+                    ) {
+
+                        updateVpnWarning()
+                    }
+
+                    override fun onCapabilitiesChanged(
+                        network: android.net.Network,
+                        networkCapabilities: NetworkCapabilities
+                    ) {
+
+                        updateVpnWarning()
+                    }
+                }
+
+            connectivityManager.registerNetworkCallback(
+                vpnRequest,
+                vpnNetworkCallback!!
+            )
+
+            // بررسی وضعیت اولیه
+            updateVpnWarning()
+
+            android.util.Log.d(
+                "PilaneVPN",
+                "VPN monitoring started"
+            )
+
+        } catch (e: Exception) {
+
+            vpnNetworkCallback = null
+
+            android.util.Log.e(
+                "PilaneVPN",
+                "Unable to start VPN monitoring",
+                e
+            )
+        }
+    }
+
+    // توقف مانیتورینگ VPN
+
+    private fun stopVpnMonitoring() {
+
+        try {
+
+            val callback = vpnNetworkCallback ?: return
+
+            val connectivityManager =
+                getSystemService(Context.CONNECTIVITY_SERVICE)
+                    as ConnectivityManager
+
+            connectivityManager.unregisterNetworkCallback(callback)
+
+            vpnNetworkCallback = null
+
+            android.util.Log.d(
+                "PilaneVPN",
+                "VPN monitoring stopped"
+            )
+
+        } catch (e: Exception) {
+
+            vpnNetworkCallback = null
+
+            android.util.Log.e(
+                "PilaneVPN",
+                "Unable to stop VPN monitoring",
+                e
+            )
+        }
+    }
+
+    // شروع بررسی هنگام ورود به اپلیکیشن
+
+    override fun onStart() {
+
+        super.onStart()
+
+        startVpnMonitoring()
+    }
+
+    // توقف بررسی هنگام خروج از اپلیکیشن
+
+    override fun onStop() {
+
+        stopVpnMonitoring()
+
+        super.onStop()
     }
 
     // ==========================================
@@ -935,8 +1275,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onResume() {
+
         super.onResume()
+
         processPendingNotificationClicks()
+
+        // بررسی مجدد VPN هنگام بازگشت به برنامه
+        updateVpnWarning()
     }
 
     // ==========================================
@@ -998,7 +1343,6 @@ class MainActivity : AppCompatActivity() {
                 }
             }
 
-            // تحویل نتیجه به WebView
             callback.onReceiveValue(
                 if (resultCode == Activity.RESULT_OK) {
                     results
@@ -1222,7 +1566,6 @@ class MainActivity : AppCompatActivity() {
 
         val settings = webView.settings
 
-        // اتصال پل اشتراک‌گذاری اندروید به JavaScript
         webView.addJavascriptInterface(
             PilaneShareBridge(),
             "PilaneShare"
@@ -1374,9 +1717,7 @@ class MainActivity : AppCompatActivity() {
                     }
             }
 
-            // ======================================
             // انتخاب فایل و تصویر از WebView
-            // ======================================
 
             override fun onShowFileChooser(
                 webView: WebView,
@@ -1384,14 +1725,12 @@ class MainActivity : AppCompatActivity() {
                 params: FileChooserParams
             ): Boolean {
 
-                // بستن درخواست قبلی
                 fileUploadCallback?.onReceiveValue(null)
 
                 fileUploadCallback = callback
 
                 return try {
 
-                    // استفاده از Intent استاندارد WebView
                     val intent = params.createIntent()
 
                     startActivityForResult(
@@ -1807,6 +2146,8 @@ class MainActivity : AppCompatActivity() {
     // ==========================================
 
     override fun onDestroy() {
+
+        stopVpnMonitoring()
 
         fileUploadCallback?.onReceiveValue(null)
         fileUploadCallback = null
