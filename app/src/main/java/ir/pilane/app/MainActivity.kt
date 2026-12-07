@@ -1,4 +1,3 @@
-
 package ir.pilane.app
 
 import android.annotation.SuppressLint
@@ -54,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var offlineMessage: TextView
     private lateinit var exitButton: Button
 
+    // Callback انتخاب فایل WebView
     private var fileUploadCallback:
         android.webkit.ValueCallback<Array<Uri>>? = null
 
@@ -69,17 +69,15 @@ class MainActivity : AppCompatActivity() {
     private val firebaseTokenKey = "fcm_token"
     private val firebaseDeviceIdKey = "fcm_device_id"
 
-    // صف پایدار کلیک اعلان‌ها؛ کلیک‌های تکراری نیز جداگانه ذخیره می‌شوند.
+    // صف پایدار کلیک اعلان‌ها
     private val notificationClickQueueKey = "pending_notification_clicks"
     private val clickQueueLock = Any()
     private val clickUploadInProgress = AtomicBoolean(false)
     private val clickTrackingUrl =
         "https://pilane.ir/track_fcm_notification_click.php"
 
-    // آخرین توکن دریافت‌شده از Firebase
     private var latestFirebaseToken: String? = null
 
-    // وضعیت خطای صفحه اصلی
     private var pageLoadFailed = false
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -125,15 +123,13 @@ class MainActivity : AppCompatActivity() {
 
         configureWebView()
 
-        // دریافت توکن Firebase بدون نمایش پنجره
         getFirebaseToken()
 
-        // درخواست اجازه نمایش اعلان
         requestNotificationPermission()
 
-        // بررسی لینک و شناسه اعلان هنگام اجرای اولیه اپ
         val notificationUrl = getNotificationTargetUrl(intent)
         val notificationId = getNotificationId(intent)
+
         queueNotificationClick(notificationId)
         intent?.removeExtra("notification_id")
 
@@ -188,7 +184,6 @@ class MainActivity : AppCompatActivity() {
 
                 latestFirebaseToken = token
 
-                // ذخیره توکن در حافظه داخلی اپ
                 getSharedPreferences(
                     firebasePreferences,
                     Context.MODE_PRIVATE
@@ -201,7 +196,6 @@ class MainActivity : AppCompatActivity() {
                     "FCM Token received successfully"
                 )
 
-                // ثبت خودکار توکن در سرور
                 registerFirebaseTokenWithServer()
             }
     }
@@ -266,7 +260,6 @@ class MainActivity : AppCompatActivity() {
 
         if (webView.url.isNullOrBlank()) return
 
-        // فقط از صفحات امن دامنه پیلانه درخواست ارسال شود
         val currentUri = try {
             Uri.parse(webView.url)
         } catch (e: Exception) {
@@ -297,7 +290,6 @@ class MainActivity : AppCompatActivity() {
                 put("device_name", deviceName)
             }
 
-            // تبدیل JSON به رشته امن برای استفاده در JavaScript
             val safePayload = JSONObject.quote(payload.toString())
 
             val javascript = """
@@ -495,7 +487,6 @@ class MainActivity : AppCompatActivity() {
                 JSONArray()
             }
 
-            // هر بار لمس اعلان یک رویداد مستقل است؛ موارد تکراری حذف نمی‌شوند.
             queue.put(notificationId)
 
             preferences.edit()
@@ -615,10 +606,12 @@ class MainActivity : AppCompatActivity() {
                 readTimeout = 15000
                 doOutput = true
                 useCaches = false
+
                 setRequestProperty(
                     "Content-Type",
                     "application/json; charset=utf-8"
                 )
+
                 setRequestProperty("Accept", "application/json")
             }
 
@@ -648,11 +641,14 @@ class MainActivity : AppCompatActivity() {
             val success = statusCode in 200..299 && responseOk
 
             if (success) {
+
                 android.util.Log.d(
                     "PilaneFCM",
                     "Notification click sent: $notificationId"
                 )
+
             } else {
+
                 android.util.Log.w(
                     "PilaneFCM",
                     "Notification click upload failed. HTTP $statusCode; response=$responseText"
@@ -699,13 +695,11 @@ class MainActivity : AppCompatActivity() {
 
                     val sent = sendNotificationClickToServer(notificationId)
 
-                    // در صورت خطا، رویداد در صف باقی می‌ماند تا بعداً دوباره ارسال شود.
                     if (!sent) {
                         uploadFailed = true
                         break
                     }
 
-                    // فقط یک مورد از شناسه حذف می‌شود تا کلیک‌های تکراری حفظ شوند.
                     removeFirstPendingNotificationClick(notificationId)
                 }
 
@@ -713,8 +707,8 @@ class MainActivity : AppCompatActivity() {
 
                 clickUploadInProgress.set(false)
 
-                // اگر هنگام پایان Thread کلیک جدیدی اضافه شده باشد، صف دوباره اجرا شود.
-                if (!uploadFailed &&
+                if (
+                    !uploadFailed &&
                     getFirstPendingNotificationClick() != null
                 ) {
                     processPendingNotificationClicks()
@@ -829,7 +823,9 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
 
         val notificationId = getNotificationId(intent)
+
         queueNotificationClick(notificationId)
+
         intent.removeExtra("notification_id")
 
         val notificationUrl = getNotificationTargetUrl(intent)
@@ -842,6 +838,91 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         processPendingNotificationClicks()
+    }
+
+    // ==========================================
+    // دریافت نتیجه انتخاب فایل از گالری
+    // ==========================================
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?
+    ) {
+
+        super.onActivityResult(
+            requestCode,
+            resultCode,
+            data
+        )
+
+        if (requestCode != filePickerRequest) {
+            return
+        }
+
+        val callback = fileUploadCallback ?: return
+
+        fileUploadCallback = null
+
+        try {
+
+            var results = WebChromeClient.FileChooserParams.parseResult(
+                resultCode,
+                data
+            )
+
+            // پشتیبانی از انتخاب چند تصویر
+            if (
+                resultCode == Activity.RESULT_OK &&
+                (results == null || results.isEmpty()) &&
+                data != null
+            ) {
+
+                val clipData = data.clipData
+
+                if (clipData != null) {
+
+                    val uris = ArrayList<Uri>()
+
+                    for (i in 0 until clipData.itemCount) {
+                        uris.add(clipData.getItemAt(i).uri)
+                    }
+
+                    results = uris.toTypedArray()
+
+                } else {
+
+                    data.data?.let {
+                        results = arrayOf(it)
+                    }
+                }
+            }
+
+            // تحویل نتیجه به WebView
+            callback.onReceiveValue(
+                if (resultCode == Activity.RESULT_OK) {
+                    results
+                } else {
+                    null
+                }
+            )
+
+            android.util.Log.d(
+                "PilaneFilePicker",
+                "File selection completed: ${results?.size ?: 0} file(s)"
+            )
+
+        } catch (e: Exception) {
+
+            android.util.Log.e(
+                "PilaneFilePicker",
+                "Error returning selected file",
+                e
+            )
+
+            callback.onReceiveValue(null)
+        }
     }
 
     private fun dp(value: Int): Int {
@@ -1089,9 +1170,11 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 try {
+
                     startActivity(
                         Intent(Intent.ACTION_VIEW, uri)
                     )
+
                 } catch (e: Exception) {
 
                     Toast.makeText(
@@ -1134,8 +1217,6 @@ class MainActivity : AppCompatActivity() {
                 offlineLayout.visibility = View.GONE
                 webView.visibility = View.VISIBLE
 
-                // ثبت یا به‌روزرسانی دستگاه پس از بارگذاری صفحه
-                // کوکی نشست WebView نیز همراه درخواست ارسال می‌شود
                 registerFirebaseTokenWithServer()
             }
 
@@ -1165,6 +1246,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        // ==========================================
+        // WebChromeClient
+        // ==========================================
+
         webView.webChromeClient = object : WebChromeClient() {
 
             override fun onProgressChanged(
@@ -1184,40 +1269,28 @@ class MainActivity : AppCompatActivity() {
                     }
             }
 
+            // ======================================
+            // انتخاب فایل و تصویر از WebView
+            // ======================================
+
             override fun onShowFileChooser(
                 webView: WebView,
                 callback: android.webkit.ValueCallback<Array<Uri>>,
                 params: FileChooserParams
             ): Boolean {
 
+                // بستن درخواست قبلی
                 fileUploadCallback?.onReceiveValue(null)
+
                 fileUploadCallback = callback
-
-                val intent = Intent(
-                    Intent.ACTION_GET_CONTENT
-                ).apply {
-
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-
-                    if (
-                        params.mode ==
-                        FileChooserParams.MODE_OPEN_MULTIPLE
-                    ) {
-                        putExtra(
-                            Intent.EXTRA_ALLOW_MULTIPLE,
-                            true
-                        )
-                    }
-                }
 
                 return try {
 
+                    // استفاده از Intent استاندارد WebView
+                    val intent = params.createIntent()
+
                     startActivityForResult(
-                        Intent.createChooser(
-                            intent,
-                            "انتخاب فایل"
-                        ),
+                        intent,
                         filePickerRequest
                     )
 
@@ -1225,7 +1298,21 @@ class MainActivity : AppCompatActivity() {
 
                 } catch (e: Exception) {
 
+                    android.util.Log.e(
+                        "PilaneFilePicker",
+                        "خطا در باز کردن انتخابگر فایل",
+                        e
+                    )
+
+                    fileUploadCallback?.onReceiveValue(null)
                     fileUploadCallback = null
+
+                    Toast.makeText(
+                        this@MainActivity,
+                        "امکان باز کردن گالری وجود ندارد",
+                        Toast.LENGTH_SHORT
+                    ).show()
+
                     false
                 }
             }
@@ -1271,13 +1358,9 @@ class MainActivity : AppCompatActivity() {
                     return@setDownloadListener
                 }
 
-                // دریافت نام فایل
-                // دریافت نام اصلی آهنگ از پارامتر ارسالی سایت
-
                 val requestedFileName =
                     downloadUri.getQueryParameter("download_name")
 
-                // اگر نام از سایت ارسال نشده بود، از هدر یا URL استفاده کن
                 var fileName = if (!requestedFileName.isNullOrBlank()) {
                     requestedFileName
                 } else {
@@ -1288,29 +1371,24 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                // پاک‌سازی کاراکترهای غیرمجاز
                 fileName = fileName
                     .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "-")
                     .replace(Regex("""\s+"""), " ")
                     .trim()
                     .trim('.', ' ')
 
-                // اگر نام خالی بود
                 if (fileName.isBlank()) {
                     fileName = "pilane_download"
                 }
 
-                // تعیین پسوند MP3
                 fileName = fileName
                     .removeSuffix(".mp3")
                     .removeSuffix(".MP3") + ".mp3"
 
-                // دریافت کوکی نشست کاربر
                 val cookies = CookieManager
                     .getInstance()
                     .getCookie(url)
 
-                // ساخت درخواست دانلود
                 val request =
                     DownloadManager.Request(downloadUri)
 
@@ -1327,7 +1405,6 @@ class MainActivity : AppCompatActivity() {
                 request.setAllowedOverMetered(true)
                 request.setAllowedOverRoaming(false)
 
-                // ارسال User-Agent مرورگر
                 if (!userAgent.isNullOrBlank()) {
 
                     request.addRequestHeader(
@@ -1336,7 +1413,6 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                // ارسال کوکی برای حفظ نشست کاربر
                 if (!cookies.isNullOrBlank()) {
 
                     request.addRequestHeader(
@@ -1345,19 +1421,15 @@ class MainActivity : AppCompatActivity() {
                     )
                 }
 
-                // تعیین نوع فایل
                 if (!mimeType.isNullOrBlank()) {
-
                     request.setMimeType(mimeType)
                 }
 
-                // ذخیره در پوشه Downloads گوشی
                 request.setDestinationInExternalPublicDir(
                     Environment.DIRECTORY_DOWNLOADS,
                     fileName
                 )
 
-                // شروع دانلود توسط اندروید
                 val downloadManager =
                     getSystemService(
                         Context.DOWNLOAD_SERVICE
@@ -1407,6 +1479,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(dp(24), dp(26), dp(24), dp(22))
+
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 intArrayOf(
@@ -1424,12 +1497,17 @@ class MainActivity : AppCompatActivity() {
             text = "🚪"
             textSize = 37f
             gravity = Gravity.CENTER
+
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(Color.argb(35, 255, 255, 255))
                 setStroke(dp(1), Color.argb(75, 255, 255, 255))
             }
-            layoutParams = LinearLayout.LayoutParams(dp(82), dp(82)).apply {
+
+            layoutParams = LinearLayout.LayoutParams(
+                dp(82),
+                dp(82)
+            ).apply {
                 bottomMargin = dp(18)
             }
         }
@@ -1440,10 +1518,13 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setTypeface(null, Typeface.BOLD)
+
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(10) }
+            ).apply {
+                bottomMargin = dp(10)
+            }
         }
 
         val message = TextView(this).apply {
@@ -1452,15 +1533,19 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.rgb(222, 216, 241))
             gravity = Gravity.CENTER
             setLineSpacing(dp(5).toFloat(), 1f)
+
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(25) }
+            ).apply {
+                bottomMargin = dp(25)
+            }
         }
 
         val buttons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
+
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 dp(52)
@@ -1473,14 +1558,23 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setTextColor(Color.rgb(48, 35, 83))
             typeface = Typeface.DEFAULT_BOLD
+
             background = GradientDrawable().apply {
                 setColor(Color.WHITE)
                 cornerRadius = dp(14).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                dp(50),
+                1f
+            ).apply {
                 marginEnd = dp(7)
             }
-            setOnClickListener { dialog.dismiss() }
+
+            setOnClickListener {
+                dialog.dismiss()
+            }
         }
 
         val exitConfirmButton = Button(this).apply {
@@ -1489,13 +1583,20 @@ class MainActivity : AppCompatActivity() {
             isAllCaps = false
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
+
             background = GradientDrawable().apply {
                 setColor(Color.rgb(218, 67, 91))
                 cornerRadius = dp(14).toFloat()
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply {
+
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                dp(50),
+                1f
+            ).apply {
                 marginStart = dp(7)
             }
+
             setOnClickListener {
                 dialog.dismiss()
                 finishAffinity()
@@ -1510,10 +1611,13 @@ class MainActivity : AppCompatActivity() {
             textSize = 10f
             setTextColor(Color.argb(125, 255, 255, 255))
             gravity = Gravity.CENTER
+
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(19) }
+            ).apply {
+                topMargin = dp(19)
+            }
         }
 
         container.addView(icon)
@@ -1523,18 +1627,30 @@ class MainActivity : AppCompatActivity() {
         container.addView(footer)
 
         dialog.setContentView(container)
+
         dialog.window?.apply {
             setBackgroundDrawableResource(android.R.color.transparent)
+
             setLayout(
                 (resources.displayMetrics.widthPixels * 0.88f).toInt(),
                 ViewGroup.LayoutParams.WRAP_CONTENT
             )
-            addFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-            attributes = attributes.apply { dimAmount = 0.65f }
+
+            addFlags(
+                android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
+            )
+
+            attributes = attributes.apply {
+                dimAmount = 0.65f
+            }
         }
 
         dialog.show()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+
+        dialog.window?.setBackgroundDrawableResource(
+            android.R.color.transparent
+        )
+
         dialog.window?.setLayout(
             (resources.displayMetrics.widthPixels * 0.88f).toInt(),
             ViewGroup.LayoutParams.WRAP_CONTENT
