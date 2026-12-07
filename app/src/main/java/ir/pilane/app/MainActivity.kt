@@ -1,3 +1,4 @@
+
 package ir.pilane.app
 
 import android.annotation.SuppressLint
@@ -18,6 +19,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -79,6 +81,103 @@ class MainActivity : AppCompatActivity() {
     private var latestFirebaseToken: String? = null
 
     private var pageLoadFailed = false
+
+    // ==========================================
+    // پل اشتراک‌گذاری بومی اندروید
+    // ==========================================
+
+    private inner class PilaneShareBridge {
+
+        @JavascriptInterface
+        fun share(title: String?, url: String?) {
+
+            val shareTitle = title
+                ?.trim()
+                ?.take(200)
+                ?.ifBlank { "اشتراک‌گذاری از پیلانه" }
+                ?: "اشتراک‌گذاری از پیلانه"
+
+            val shareUrl = url?.trim().orEmpty()
+
+            try {
+
+                val uri = Uri.parse(shareUrl)
+                val host = uri.host?.lowercase().orEmpty()
+
+                val trustedHost =
+                    host == "pilane.ir" ||
+                    host.endsWith(".pilane.ir")
+
+                if (
+                    uri.scheme != "https" ||
+                    !trustedHost ||
+                    uri.userInfo != null
+                ) {
+
+                    runOnUiThread {
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            "لینک اشتراک‌گذاری معتبر نیست",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+
+                    return
+                }
+
+                val sendIntent = Intent(Intent.ACTION_SEND).apply {
+
+                    type = "text/plain"
+
+                    putExtra(
+                        Intent.EXTRA_SUBJECT,
+                        shareTitle
+                    )
+
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        "$shareTitle\n$shareUrl"
+                    )
+                }
+
+                runOnUiThread {
+
+                    try {
+
+                        startActivity(
+                            Intent.createChooser(
+                                sendIntent,
+                                "اشتراک‌گذاری با"
+                            )
+                        )
+
+                    } catch (e: Exception) {
+
+                        android.util.Log.e(
+                            "PilaneShare",
+                            "Share chooser error",
+                            e
+                        )
+
+                        Toast.makeText(
+                            this@MainActivity,
+                            "امکان باز کردن برنامه‌های اشتراک‌گذاری وجود ندارد",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+
+            } catch (e: Exception) {
+
+                android.util.Log.e(
+                    "PilaneShare",
+                    "Share error",
+                    e
+                )
+            }
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1122,6 +1221,12 @@ class MainActivity : AppCompatActivity() {
     private fun configureWebView() {
 
         val settings = webView.settings
+
+        // اتصال پل اشتراک‌گذاری اندروید به JavaScript
+        webView.addJavascriptInterface(
+            PilaneShareBridge(),
+            "PilaneShare"
+        )
 
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
