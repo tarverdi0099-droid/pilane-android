@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "39395348106",
+    "project_id": "pilane-666df",
+    "storage_bucket": "pilane-666df.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:39395348106:android:a2a20a46b29860cf66a773",
+        "android_client_info": {
+          "package_name": "ir.pilane.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDYmPUQkoFrHWfRehjmdCXUntblo3IiZoY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
