@@ -10,11 +10,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
 
 class IntroActivity : AppCompatActivity() {
@@ -59,8 +58,13 @@ class IntroActivity : AppCompatActivity() {
             setBackgroundColor(Color.WHITE)
         }
 
-        // ===== ViewPager2 =====
-        viewPager = ViewPager2(this)
+        // ===== ViewPager2 داخل FrameLayout با weight =====
+        viewPager = ViewPager2(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        }
 
         viewPager.adapter = IntroAdapter(pages)
 
@@ -71,14 +75,17 @@ class IntroActivity : AppCompatActivity() {
             }
         })
 
-        root.addView(
-            viewPager,
-            LinearLayout.LayoutParams(
+        val pagerContainer = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 0,
                 1f
             )
-        )
+        }
+
+        pagerContainer.addView(viewPager)
+
+        root.addView(pagerContainer)
 
         // ===== Dots =====
         dotsContainer = LinearLayout(this).apply {
@@ -181,6 +188,8 @@ class IntroActivity : AppCompatActivity() {
                 if (i == selectedIndex) Color.rgb(48, 29, 91)
                 else Color.rgb(220, 220, 230)
             )
+
+            dot.requestLayout()
         }
     }
 
@@ -210,31 +219,21 @@ class IntroActivity : AppCompatActivity() {
     // ===== Adapter =====
     private inner class IntroAdapter(
         private val items: List<IntroPage>
-    ) : androidx.recyclerview.widget.RecyclerView.Adapter<IntroAdapter.PageHolder>() {
+    ) : RecyclerView.Adapter<IntroAdapter.PageHolder>() {
 
-        inner class PageHolder(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
-            val emoji: TextView = view.findViewById(1)
-            val title: TextView = view.findViewById(2)
-            val description: TextView = view.findViewById(3)
-        }
+        inner class PageHolder(
+            val container: LinearLayout,
+            val emoji: TextView,
+            val title: TextView,
+            val description: TextView
+        ) : RecyclerView.ViewHolder(container)
 
         override fun onCreateViewHolder(
             parent: ViewGroup,
             viewType: Int
         ): PageHolder {
 
-            val page = LinearLayout(parent.context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(dp(32), dp(40), dp(32), dp(20))
-                layoutParams = ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            }
-
             val emojiView = TextView(parent.context).apply {
-                id = 1
                 textSize = 80f
                 gravity = Gravity.CENTER
                 layoutParams = LinearLayout.LayoutParams(
@@ -244,7 +243,6 @@ class IntroActivity : AppCompatActivity() {
             }
 
             val titleView = TextView(parent.context).apply {
-                id = 2
                 textSize = 24f
                 setTextColor(Color.rgb(30, 20, 60))
                 gravity = Gravity.CENTER
@@ -256,7 +254,6 @@ class IntroActivity : AppCompatActivity() {
             }
 
             val descView = TextView(parent.context).apply {
-                id = 3
                 textSize = 15f
                 setTextColor(Color.rgb(110, 110, 130))
                 gravity = Gravity.CENTER
@@ -267,11 +264,20 @@ class IntroActivity : AppCompatActivity() {
                 )
             }
 
-            page.addView(emojiView)
-            page.addView(titleView)
-            page.addView(descView)
+            val container = LinearLayout(parent.context).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(32), dp(40), dp(32), dp(20))
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+                addView(emojiView)
+                addView(titleView)
+                addView(descView)
+            }
 
-            return PageHolder(page)
+            return PageHolder(container, emojiView, titleView, descView)
         }
 
         override fun onBindViewHolder(holder: PageHolder, position: Int) {
