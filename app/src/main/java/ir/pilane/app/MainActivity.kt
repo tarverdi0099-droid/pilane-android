@@ -199,6 +199,14 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // ===== بررسی اینترو =====
+    val prefs = getSharedPreferences("pilane_prefs", MODE_PRIVATE)
+    if (!prefs.getBoolean("intro_seen", false)) {
+        startActivity(Intent(this, IntroActivity::class.java))
+        finish()
+        return
+    }
+
         window.statusBarColor = Color.WHITE
         window.navigationBarColor = Color.BLACK
 
