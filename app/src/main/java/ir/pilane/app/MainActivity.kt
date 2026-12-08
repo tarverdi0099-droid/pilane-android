@@ -196,24 +196,25 @@ class MainActivity : AppCompatActivity() {
     // ==========================================
 
     @SuppressLint("SetJavaScriptEnabled")
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
 
-        // ===== بررسی اینترو =====
-    val prefs = getSharedPreferences("pilane_prefs", MODE_PRIVATE)
-    if (!prefs.getBoolean("intro_seen", false)) {
+    // ===== بررسی اینترو =====
+    val introPrefs = getSharedPreferences("pilane_prefs", MODE_PRIVATE)
+    if (!introPrefs.getBoolean("intro_seen", false)) {
         startActivity(Intent(this, IntroActivity::class.java))
         finish()
         return
     }
 
-        window.statusBarColor = Color.WHITE
-        window.navigationBarColor = Color.BLACK
+    // ==== از اینجا به بعد کد قبلی شما ====
+    window.statusBarColor = Color.WHITE
+    window.navigationBarColor = Color.BLACK
 
-        window.decorView.systemUiVisibility =
-            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+    window.decorView.systemUiVisibility =
+        View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
 
-        rootLayout = FrameLayout(this)
+    rootLayout = FrameLayout(this)
 
         webView = WebView(this)
 
