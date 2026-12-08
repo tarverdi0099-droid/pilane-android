@@ -38,12 +38,13 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.10.0")
 
+    // ==== اینترو ====
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
+    implementation("androidx.recyclerview:recyclerview:1.3.2")
+
     // Firebase BoM
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
 
     // Firebase Cloud Messaging
     implementation("com.google.firebase:firebase-messaging")
-
-    implementation("androidx.viewpager2:viewpager2:1.1.0")
-    implementation("androidx.recyclerview:recyclerview:1.3.2")
 }
