@@ -198,16 +198,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
 override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-
-    // ===== بررسی اینترو =====
-    val introPrefs = getSharedPreferences("pilane_prefs", MODE_PRIVATE)
-    if (!introPrefs.getBoolean("intro_seen", false)) {
-        startActivity(Intent(this, IntroActivity::class.java))
-        finish()
-        return
-    }
-
-    // ==== از اینجا به بعد کد قبلی شما ====
+    
     window.statusBarColor = Color.WHITE
     window.navigationBarColor = Color.BLACK
 
@@ -1241,23 +1232,25 @@ override fun onCreate(savedInstanceState: Bundle?) {
 
     private fun openNotificationUrl(url: String) {
 
-        val safeUrl = validateNotificationUrl(url) ?: return
+    val safeUrl = validateNotificationUrl(url) ?: return
 
-        runOnUiThread {
+    if (!::webView.isInitialized || !::offlineLayout.isInitialized) return
 
-            pageLoadFailed = false
+    runOnUiThread {
 
-            offlineLayout.visibility = View.GONE
-            webView.visibility = View.VISIBLE
+        pageLoadFailed = false
 
-            progressBar.visibility = View.VISIBLE
-            progressBar.progress = 0
+        offlineLayout.visibility = View.GONE
+        webView.visibility = View.VISIBLE
 
-            currentUrl = safeUrl
+        progressBar.visibility = View.VISIBLE
+        progressBar.progress = 0
 
-            webView.loadUrl(safeUrl)
-        }
+        currentUrl = safeUrl
+
+        webView.loadUrl(safeUrl)
     }
+}
 
     // ==========================================
     // دریافت اعلان هنگام باز بودن اپ
@@ -2115,39 +2108,41 @@ override fun onCreate(savedInstanceState: Bundle?) {
 
     private fun setupBackButton() {
 
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
+    onBackPressedDispatcher.addCallback(
+        this,
+        object : OnBackPressedCallback(true) {
 
-                override fun handleOnBackPressed() {
+            override fun handleOnBackPressed() {
 
-                    if (
-                        offlineLayout.visibility == View.VISIBLE
-                    ) {
-                        showExitConfirmation()
-                        return
-                    }
+                if (
+                    ::offlineLayout.isInitialized &&
+                    offlineLayout.visibility == View.VISIBLE
+                ) {
+                    showExitConfirmation()
+                    return
+                }
 
-                    if (webView.canGoBack()) {
-                        webView.goBack()
-                    } else {
-                        showExitConfirmation()
-                    }
+                if (::webView.isInitialized && webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    showExitConfirmation()
                 }
             }
-        )
-    }
+        }
+    )
+}
 
     // ==========================================
     // ذخیره وضعیت
     // ==========================================
 
     override fun onSaveInstanceState(outState: Bundle) {
+    super.onSaveInstanceState(outState)
 
-        super.onSaveInstanceState(outState)
-
+    if (::webView.isInitialized) {
         webView.saveState(outState)
     }
+}
 
     // ==========================================
     // آزادسازی منابع
@@ -2155,14 +2150,18 @@ override fun onCreate(savedInstanceState: Bundle?) {
 
     override fun onDestroy() {
 
-        stopVpnMonitoring()
+    stopVpnMonitoring()
 
-        fileUploadCallback?.onReceiveValue(null)
-        fileUploadCallback = null
+    fileUploadCallback?.onReceiveValue(null)
+    fileUploadCallback = null
 
+    if (::webView.isInitialized) {
         webView.stopLoading()
+        webView.removeJavascriptInterface("PilaneShare")
+        (webView.parent as? ViewGroup)?.removeView(webView)
         webView.destroy()
-
-        super.onDestroy()
     }
+
+    super.onDestroy()
+}
 }
