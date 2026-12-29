@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -39,10 +40,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import android.app.DownloadManager
 import android.os.Environment
+import android.provider.MediaStore
+import android.util.Base64
 import android.webkit.URLUtil
 
 class MainActivity : AppCompatActivity() {
@@ -93,6 +99,128 @@ class MainActivity : AppCompatActivity() {
     private var latestFirebaseToken: String? = null
 
     private var pageLoadFailed = false
+
+    // ==========================================
+    // پل ذخیره Blob های ساخته‌شده در WebView (ویدیوی استوری)
+    // ==========================================
+
+    private inner class PilaneBlobDownloadBridge {
+        private var outputStream: OutputStream? = null
+        private var pendingUri: Uri? = null
+        private var pendingFile: File? = null
+
+        @JavascriptInterface
+        @Synchronized
+        fun begin(fileName: String?, mimeType: String?) {
+            try {
+                finishInternal(false)
+                val safeName = sanitizeDownloadName(fileName, mimeType)
+                val type = mimeType?.takeIf { it.contains("/") } ?: "video/mp4"
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                        put(MediaStore.MediaColumns.MIME_TYPE, type)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.MediaColumns.IS_PENDING, 1)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Cannot create download")
+                    pendingUri = uri
+                    outputStream = contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Cannot open download")
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    if (!dir.exists()) dir.mkdirs()
+                    val file = File(dir, safeName)
+                    pendingFile = file
+                    outputStream = FileOutputStream(file)
+                }
+            } catch (e: Exception) {
+                android.util.Log.e("PilaneBlob", "Begin download failed", e)
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "شروع ذخیره ویدیو ناموفق بود", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
+        @JavascriptInterface
+        @Synchronized
+        fun writeChunk(base64: String?) {
+            try {
+                if (base64.isNullOrEmpty()) return
+                val stream = outputStream ?: return
+                stream.write(Base64.decode(base64, Base64.DEFAULT))
+            } catch (e: Exception) {
+                android.util.Log.e("PilaneBlob", "Write chunk failed", e)
+            }
+        }
+
+        @JavascriptInterface
+        @Synchronized
+        fun finish() {
+            finishInternal(true)
+        }
+
+        @JavascriptInterface
+        @Synchronized
+        fun fail(message: String?) {
+            android.util.Log.e("PilaneBlob", "Export failed: $message")
+            finishInternal(false)
+            runOnUiThread {
+                Toast.makeText(this@MainActivity, "ذخیره ویدیو ناموفق بود", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        private fun finishInternal(success: Boolean) {
+            try { outputStream?.flush() } catch (_: Exception) { }
+            try { outputStream?.close() } catch (_: Exception) { }
+            outputStream = null
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                pendingUri?.let { uri ->
+                    if (success) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.MediaColumns.IS_PENDING, 0)
+                        }
+                        contentResolver.update(uri, values, null, null)
+                        runOnUiThread {
+                            Toast.makeText(this@MainActivity, "ویدیوی استوری در پوشه دانلودها ذخیره شد", Toast.LENGTH_LONG).show()
+                        }
+                    } else {
+                        contentResolver.delete(uri, null, null)
+                    }
+                }
+            } else if (success && pendingFile?.exists() == true) {
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "ویدیوی استوری در پوشه دانلودها ذخیره شد", Toast.LENGTH_LONG).show()
+                }
+            } else if (!success) {
+                try { pendingFile?.delete() } catch (_: Exception) { }
+            }
+            pendingUri = null
+            pendingFile = null
+        }
+    }
+
+    private fun sanitizeDownloadName(fileName: String?, mimeType: String?): String {
+        var name = (fileName ?: "pilane_story").substringAfterLast('/').substringAfterLast('\\')
+            .replace(Regex("""[\\/:*?"<>|\p{Cc}]"""), "-")
+            .trim().trim('.', ' ')
+        if (name.isBlank()) name = "pilane_story"
+        val extension = when (mimeType?.lowercase()?.substringBefore(';')) {
+            "video/mp4" -> ".mp4"
+            "video/webm" -> ".webm"
+            "video/quicktime" -> ".mov"
+            "video/ogg" -> ".ogv"
+            else -> ""
+        }
+        if (extension.isNotEmpty() && !name.lowercase().endsWith(extension)) {
+            name = name.substringBeforeLast('.', name) + extension
+        }
+        return name
+    }
 
     // ==========================================
     // پل اشتراک‌گذاری بومی اندروید
@@ -1572,6 +1700,11 @@ override fun onCreate(savedInstanceState: Bundle?) {
             "PilaneShare"
         )
 
+        webView.addJavascriptInterface(
+            PilaneBlobDownloadBridge(),
+            "PilaneBlobDownload"
+        )
+
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
@@ -1787,6 +1920,38 @@ override fun onCreate(savedInstanceState: Bundle?) {
                     return@setDownloadListener
                 }
 
+                // Blob URLs are local to the WebView and cannot be handled by DownloadManager.
+                if (url.startsWith("blob:", ignoreCase = true)) {
+                    val jsUrl = JSONObject.quote(url)
+                    val jsName = JSONObject.quote(URLUtil.guessFileName(url, contentDisposition, mimeType).ifBlank { "pilane_story.mp4" })
+                    val jsMime = JSONObject.quote(mimeType ?: "video/mp4")
+                    val script = """
+                        (function() {
+                          try {
+                            fetch($jsUrl).then(function(response) { return response.blob(); }).then(function(blob) {
+                              window.PilaneBlobDownload.begin($jsName, blob.type || $jsMime || 'video/mp4');
+                              var reader = new FileReader();
+                              reader.onload = function() {
+                                try {
+                                  var encoded = String(reader.result).split(',')[1] || '';
+                                  var chunkSize = 262144;
+                                  for (var i = 0; i < encoded.length; i += chunkSize) {
+                                    window.PilaneBlobDownload.writeChunk(encoded.substring(i, i + chunkSize));
+                                  }
+                                  window.PilaneBlobDownload.finish();
+                                } catch (error) { window.PilaneBlobDownload.fail(String(error)); }
+                              };
+                              reader.onerror = function() { window.PilaneBlobDownload.fail('FileReader error'); };
+                              reader.readAsDataURL(blob);
+                            }).catch(function(error) { window.PilaneBlobDownload.fail(String(error)); });
+                          } catch (error) { window.PilaneBlobDownload.fail(String(error)); }
+                        })();
+                    """.trimIndent()
+                    webView.post { webView.evaluateJavascript(script, null) }
+                    Toast.makeText(this@MainActivity, "در حال آماده‌سازی ویدیو...", Toast.LENGTH_SHORT).show()
+                    return@setDownloadListener
+                }
+
                 val downloadUri = Uri.parse(url)
 
                 if (
@@ -1826,9 +1991,7 @@ override fun onCreate(savedInstanceState: Bundle?) {
                     fileName = "pilane_download"
                 }
 
-                fileName = fileName
-                    .removeSuffix(".mp3")
-                    .removeSuffix(".MP3") + ".mp3"
+                // Preserve the actual extension: story videos remain MP4/WebM, audio remains MP3.
 
                 val cookies = CookieManager
                     .getInstance()
